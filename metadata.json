@@ -1,0 +1,6 @@
+{
+  "name": "LIFE OS — Student Operating System",
+  "description": "An all-in-one student command center featuring a Deep Focus Pomodoro engine, Weekly Study Velocity analytics, Smart Notes & Formula Vault, Timetable & Priority Tasks, Fitness & Wellness telemetry, and a live Gemini AI Study Co-Pilot synced with Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

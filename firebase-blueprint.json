@@ -1,0 +1,472 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated student profile, academic preset configuration, role/plan tier, live study status, XP progression, and UI theme preference.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "examTarget": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["student", "admin"] },
+        "plan": { "type": "string", "enum": ["free", "plus", "pro"] },
+        "activeSubject": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "isStudying": { "type": "boolean" },
+        "theme": { "type": "string", "enum": ["obsidian", "violet", "light"] },
+        "xp": { "type": "number" },
+        "dailyXp": { "type": "number" },
+        "dailyXpDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "streakDays": { "type": "number" },
+        "lastActiveDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "dailyFocusGoalMinutes": { "type": "number" },
+        "dailyWaterGoal": { "type": "number" },
+        "subjects": { "type": "array" },
+        "seeded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "displayName", "initials", "examTarget", "role", "plan",
+        "activeSubject", "isStudying", "theme", "xp", "dailyXp", "dailyXpDate",
+        "streakDays", "lastActiveDate", "dailyFocusGoalMinutes", "dailyWaterGoal",
+        "subjects", "seeded", "createdAt", "updatedAt"
+      ]
+    },
+    "AdminRegistry": {
+      "title": "AdminRegistry",
+      "description": "Singleton governance document enforcing a strict maximum of 3 authorized administrators.",
+      "type": "object",
+      "properties": {
+        "adminUids": { "type": "array", "description": "Bounded array of 1 to 3 administrator UIDs." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUids", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Verified administrator grant document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "grantedBy", "createdAt"]
+    },
+    "MonetizationConfig": {
+      "title": "MonetizationConfig",
+      "description": "Global monetization switch controlling whether Free-Tier ads are active across the app.",
+      "type": "object",
+      "properties": {
+        "freeTierAdsEnabled": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["freeTierAdsEnabled", "updatedBy", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Subscription checkout receipt and Razorpay order record for Plus or Pro plan upgrades.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "planPurchased": { "type": "string", "enum": ["plus", "pro"] },
+        "billingCycle": { "type": "string", "enum": ["monthly", "annual"] },
+        "amountInr": { "type": "number" },
+        "promoCode": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "paymentMethod": { "type": "string", "enum": ["upi", "card_netbanking"] },
+        "gatewayOrderId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "gatewayPaymentId": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["created", "paid", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "studentName", "planPurchased", "billingCycle", "amountInr",
+        "promoCode", "paymentMethod", "gatewayOrderId", "gatewayPaymentId",
+        "status", "createdAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Non-PII public scholar ranking profile shared across authenticated LIFE OS users.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "examTarget": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "activeSubject": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "isStudying": { "type": "boolean" },
+        "xp": { "type": "number" },
+        "dailyXp": { "type": "number" },
+        "dailyXpDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "streakDays": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "displayName", "initials", "examTarget", "activeSubject",
+        "isStudying", "xp", "dailyXp", "dailyXpDate", "streakDays", "isPublic",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ClassmatePeer": {
+      "title": "ClassmatePeer",
+      "description": "Friend or classmate entry tracked in the student's study circle leaderboard.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "examTarget": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "xp": { "type": "number" },
+        "dailyXp": { "type": "number" },
+        "streakDays": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "initials", "examTarget", "xp", "dailyXp", "streakDays", "createdAt", "updatedAt"]
+    },
+    "FlashcardDeck": {
+      "title": "FlashcardDeck",
+      "description": "Subject flashcard deck for spaced repetition practice.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "subject", "description", "createdAt", "updatedAt"]
+    },
+    "FlashcardItem": {
+      "title": "FlashcardItem",
+      "description": "Individual spaced-repetition flashcard with SM-2 scheduling metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deckId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "front": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "back": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "hint": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "easeFactor": { "type": "number" },
+        "intervalDays": { "type": "number" },
+        "repetitions": { "type": "number" },
+        "nextReviewDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "lastRating": { "type": "string", "enum": ["new", "hard", "easy"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "deckId", "front", "back", "hint", "easeFactor",
+        "intervalDays", "repetitions", "nextReviewDate", "lastRating",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "StudyTask": {
+      "title": "StudyTask",
+      "description": "Actionable student study task or assignment in the Priority Action Queue.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "priority": { "type": "string", "enum": ["high", "medium", "low"] },
+        "dueDate": { "type": "string", "minLength": 0, "maxLength": 10 },
+        "done": { "type": "boolean" },
+        "xpAwarded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "subject", "priority", "dueDate", "done", "xpAwarded", "createdAt", "updatedAt"]
+    },
+    "SmartNote": {
+      "title": "SmartNote",
+      "description": "Concept note and formula vault entry organized by subject.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "content": { "type": "string", "minLength": 0, "maxLength": 12000 },
+        "formulaSnippet": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "subject", "content", "formulaSnippet", "pinned", "createdAt", "updatedAt"]
+    },
+    "ScheduleBlock": {
+      "title": "ScheduleBlock",
+      "description": "Time-blocked study session on the weekly timetable.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dayOfWeek": { "type": "string", "enum": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] },
+        "startTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "endTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "dayOfWeek", "startTime", "endTime", "subject", "title", "notes", "completed", "createdAt", "updatedAt"]
+    },
+    "StudyLog": {
+      "title": "StudyLog",
+      "description": "Completed deep-focus study log powering Weekly Study Velocity analytics.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "dayLabel": { "type": "string", "enum": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "minutes": { "type": "number" },
+        "sessionTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "date", "dayLabel", "subject", "minutes", "sessionTitle", "createdAt"]
+    },
+    "WellnessLog": {
+      "title": "WellnessLog",
+      "description": "Daily hydration, sleep, mobility workout, and micro-habit wellness record keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "waterCups": { "type": "number" },
+        "sleepHours": { "type": "number" },
+        "sleepQuality": { "type": "string", "enum": ["great", "good", "fair", "poor"] },
+        "workoutMinutes": { "type": "number" },
+        "workoutType": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "habitStretch": { "type": "boolean" },
+        "habitEyeBreak": { "type": "boolean" },
+        "habitWalk": { "type": "boolean" },
+        "habitPosture": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "date", "waterCups", "sleepHours", "sleepQuality",
+        "workoutMinutes", "workoutType", "habitStretch", "habitEyeBreak",
+        "habitWalk", "habitPosture", "createdAt", "updatedAt"
+      ]
+    },
+    "UserChapterProgress": {
+      "title": "UserChapterProgress",
+      "description": "Per-chapter mastery status and accuracy percentage across the Class 11 & 12 JEE PCM syllabus.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "number" },
+        "status": { "type": "string", "enum": ["not_started", "revising", "mastered"] },
+        "accuracyPct": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "chapterId", "status", "accuracyPct", "updatedAt"]
+    },
+    "DailyMockTest": {
+      "title": "DailyMockTest",
+      "description": "Shared daily JEE PCM mock test cached once per date in Firestore.",
+      "type": "object",
+      "properties": {
+        "mockDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "activeModel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "questions": { "type": "array", "description": "Bounded array of 1 to 15 structured JEE questions." },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mockDate", "title", "activeModel", "questions", "createdByUid", "createdAt"]
+    },
+    "MemoryNote": {
+      "title": "MemoryNote",
+      "description": "Simple active-recall memorisation note and 1-day exam rescue card tied to a JEE chapter.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "classLevel": { "type": "string", "enum": ["11", "12"] },
+        "subject": { "type": "string", "enum": ["Physics", "Chemistry", "Mathematics", "English", "Sanskrit"] },
+        "chapterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "frontPrompt": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "backAnswer": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "memoryTrick": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "isExamRescue": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "classLevel", "subject", "chapterName", "frontPrompt",
+        "backAnswer", "memoryTrick", "isExamRescue", "createdAt", "updatedAt"
+      ]
+    },
+    "CourseGrade": {
+      "title": "CourseGrade",
+      "description": "Student course entry with semester, credit hours, and baseline target percentage.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "semester": { "type": "number" },
+        "courseCode": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "credits": { "type": "number" },
+        "fallbackPct": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "semester", "courseCode", "title", "credits",
+        "fallbackPct", "createdAt", "updatedAt"
+      ]
+    },
+    "GradeAssessment": {
+      "title": "GradeAssessment",
+      "description": "Individual exam, assignment, quiz, lab, or project score contributing to a course grade.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["exam", "assignment", "quiz", "lab", "project"] },
+        "scoreEarned": { "type": "number" },
+        "scoreMax": { "type": "number" },
+        "weightPct": { "type": "number" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "courseId", "title", "category", "scoreEarned",
+        "scoreMax", "weightPct", "date", "createdAt", "updatedAt"
+      ]
+    },
+    "UserBoardProgress": {
+      "title": "UserBoardProgress",
+      "description": "Per-chapter mastery status across the TG & AP Intermediate (Class 11 & 12) IPE board syllabus.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "number" },
+        "status": { "type": "string", "enum": ["not_started", "revising", "mastered"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "chapterId", "status", "updatedAt"]
+    },
+    "CustomPyq": {
+      "title": "CustomPyq",
+      "description": "Student-saved Previous Year Question (JEE Main, TG IPE, or AP IPE) with marks type, year tag, and solution.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "examType": { "type": "string", "enum": ["JEE", "TG_IPE", "AP_IPE"] },
+        "classLevel": { "type": "string", "enum": ["11", "12"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "chapterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "yearTag": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "marksType": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "questionText": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "solutionText": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "examType", "classLevel", "subject", "chapterName",
+        "yearTag", "marksType", "questionText", "solutionText", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated student profile, role, plan, live study status, theme, XP, daily XP, streak, and customizable subjects."
+    },
+    "/config/adminRegistry": {
+      "schema": { "$ref": "#/entities/AdminRegistry" },
+      "description": "Singleton governance document enforcing a strict maximum of 3 authorized administrators."
+    },
+    "/config/monetization": {
+      "schema": { "$ref": "#/entities/MonetizationConfig" },
+      "description": "Singleton global ad toggle controlled by authorized administrators."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Verified administrator access records (capped at 3 via adminRegistry)."
+    },
+    "/leaderboard/{uid}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Non-PII public scholar leaderboard entries shared across authenticated users."
+    },
+    "/users/{uid}/classmates/{peerId}": {
+      "schema": { "$ref": "#/entities/ClassmatePeer" },
+      "description": "Student's study-circle friends and classmates for daily/all-time XP rankings."
+    },
+    "/users/{uid}/flashcardDecks/{deckId}": {
+      "schema": { "$ref": "#/entities/FlashcardDeck" },
+      "description": "Subject flashcard decks for spaced repetition."
+    },
+    "/users/{uid}/flashcards/{cardId}": {
+      "schema": { "$ref": "#/entities/FlashcardItem" },
+      "description": "Individual spaced-repetition flashcards linked to a deck."
+    },
+    "/users/{uid}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/StudyTask" },
+      "description": "Owner-isolated Priority Action Queue tasks."
+    },
+    "/users/{uid}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/SmartNote" },
+      "description": "Owner-isolated Smart Notes & Formula Vault entries."
+    },
+    "/users/{uid}/schedule/{blockId}": {
+      "schema": { "$ref": "#/entities/ScheduleBlock" },
+      "description": "Owner-isolated weekly timetable study blocks."
+    },
+    "/users/{uid}/studyLogs/{logId}": {
+      "schema": { "$ref": "#/entities/StudyLog" },
+      "description": "Immutable completed Deep Focus study logs powering Weekly Study Velocity."
+    },
+    "/users/{uid}/wellness/{dateId}": {
+      "schema": { "$ref": "#/entities/WellnessLog" },
+      "description": "Daily hydration, sleep, workout, and habit records keyed by YYYY-MM-DD."
+    },
+    "/dailyMocks/{mockDate}": {
+      "schema": { "$ref": "#/entities/DailyMockTest" },
+      "description": "Shared daily JEE PCM mock test cached once per YYYY-MM-DD date."
+    },
+    "/users/{uid}/chapterProgress/{chapterId}": {
+      "schema": { "$ref": "#/entities/UserChapterProgress" },
+      "description": "Owner-isolated mastery state and accuracy percentage per JEE chapter."
+    },
+    "/users/{uid}/memoryNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/MemoryNote" },
+      "description": "Owner-isolated active recall memorisation notes and 1-day exam rescue cards."
+    },
+    "/users/{uid}/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/CourseGrade" },
+      "description": "Owner-isolated academic courses with semester and credit hours for GPA calculation."
+    },
+    "/users/{uid}/assessments/{assessmentId}": {
+      "schema": { "$ref": "#/entities/GradeAssessment" },
+      "description": "Owner-isolated graded exams, assignments, quizzes, labs, and projects linked to a course."
+    },
+    "/users/{uid}/boardProgress/{chapterId}": {
+      "schema": { "$ref": "#/entities/UserBoardProgress" },
+      "description": "Owner-isolated mastery state per TG & AP Intermediate Class 11 & 12 board chapter."
+    },
+    "/users/{uid}/customPyqs/{pyqId}": {
+      "schema": { "$ref": "#/entities/CustomPyq" },
+      "description": "Owner-isolated custom Previous Year Questions added by the student."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Subscription upgrade payment receipts readable by the owning student or authorized administrators."
+    }
+  }
+}
