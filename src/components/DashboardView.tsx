@@ -11,16 +11,19 @@ import {
   Droplets,
   Flame,
   FlaskConical,
+  Library,
   ListChecks,
   Loader2,
+  LogOut,
   Pause,
   Play,
   Plus,
+  Presentation,
+  Radio,
   RotateCcw,
   Trash2,
   Zap,
 } from 'lucide-react';
-import { AdSlot } from './AdSlot';
 import { BOARD_SYLLABUS } from '../data/boardSyllabus';
 import { JEE_SYLLABUS } from '../data/jeeSyllabus';
 import {
@@ -28,6 +31,7 @@ import {
   formatMinutesToHours,
   getDayLabelFromDate,
   getTodayIsoDate,
+  type Classroom,
   type ClassmatePeer,
   type CourseGrade,
   type FlashcardItem,
@@ -37,12 +41,15 @@ import {
   type ScheduleBlock,
   type StudyLog,
   type StudyTask,
+  type TeacherLesson,
   type UserBoardProgress,
   type UserChapterProgress,
   type UserProfile,
   type ViewId,
   type WellnessLog,
 } from '../types';
+import { PWAInstallBanner } from './PWAInstallBanner';
+import { TeacherLessonModal } from './TeacherLessonModal';
 
 interface DashboardViewProps {
   profile: UserProfile;
@@ -57,7 +64,10 @@ interface DashboardViewProps {
   chapterProgress: UserChapterProgress[];
   boardProgress: UserBoardProgress[];
   flashcards: FlashcardItem[];
-  adsEnabled: boolean;
+  joinedClassrooms?: Classroom[];
+  classroomLessons?: TeacherLesson[];
+  onJoinClassroom?: (joinCode: string) => Promise<void>;
+  onLeaveClassroom?: (classroomId: string) => Promise<void>;
   onSwitchView: (view: ViewId) => void;
   onCreateTask: (input: {
     title: string;
@@ -100,7 +110,10 @@ export function DashboardView({
   chapterProgress,
   boardProgress,
   flashcards,
-  adsEnabled,
+  joinedClassrooms = [],
+  classroomLessons = [],
+  onJoinClassroom,
+  onLeaveClassroom,
   onSwitchView,
   onCreateTask,
   onToggleTask,
@@ -114,6 +127,12 @@ export function DashboardView({
     profile.subjects.length > 0 ? profile.subjects : ['Physics', 'Maths', 'Chemistry'];
 
   const [activeFilter, setActiveFilter] = useState<DashboardFilter>('all');
+
+  // My Classes Join Code & Lesson Modal state
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joiningClass, setJoiningClass] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [selectedLesson, setSelectedLesson] = useState<TeacherLesson | null>(null);
 
   // Deep Focus Engine state (local ticks — zero per-second Firestore writes)
   const [sessionTitle, setSessionTitle] = useState('Rotational Mechanics Sprint');
@@ -435,8 +454,55 @@ export function DashboardView({
     return 'bg-[#FEF7E0] dark:bg-amber-500/20 text-amber-700 dark:text-amber-300';
   };
 
+  const liveLessons = useMemo(
+    () => classroomLessons.filter((l) => l.isLiveBoard),
+    [classroomLessons]
+  );
+
+  const handleJoinClassSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onJoinClassroom || !joinCodeInput.trim()) return;
+    setJoiningClass(true);
+    setJoinError(null);
+    try {
+      await onJoinClassroom(joinCodeInput.trim());
+      setJoinCodeInput('');
+    } catch (err) {
+      setJoinError(err instanceof Error ? err.message : 'Unable to join classroom.');
+    } finally {
+      setJoiningClass(false);
+    }
+  };
+
   return (
     <section className="space-y-6">
+      {/* LIVE TEACHER BOARD BANNER (When any joined teacher pins a lesson live) */}
+      {liveLessons.length > 0 && (
+        <div className="bento-card p-4 sm:p-5 border-rose-500/35 bg-rose-500/[0.05] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+              <Radio className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                Live Teacher Board · {liveLessons[0].teacherName}
+              </p>
+              <p className="font-extrabold text-sm sm:text-base truncate">
+                {liveLessons[0].title} ({liveLessons[0].subject})
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSelectedLesson(liveLessons[0])}
+            className="bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <Presentation className="w-3.5 h-3.5" />
+            Open Live Lesson
+          </button>
+        </div>
+      )}
+
       {/* HERO TITLE + FILTER TABS */}
       <div className="space-y-4">
         <div>
@@ -479,6 +545,9 @@ export function DashboardView({
           })}
         </div>
       </div>
+
+      {/* DISMISSIBLE PWA INSTALL BANNER ON HOME */}
+      <PWAInstallBanner />
 
       {/* MAIN TWO-COLUMN BENTO WORKSPACE */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -690,6 +759,126 @@ export function DashboardView({
               </div>
             </div>
           </button>
+
+          {/* MY CLASSES FEED + JOIN CLASS CODE */}
+          <div className="bento-card p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-extrabold text-base flex items-center gap-2">
+                  <Presentation className="w-4 h-4 text-[#7C5CFA]" />
+                  My Classes
+                </h3>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Join your teacher&apos;s batch for live board notes, derivations &amp; assignments
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSwitchView('resources')}
+                className="px-3 py-1.5 rounded-full bg-[#EBF6FF] dark:bg-sky-500/20 text-sky-700 dark:text-sky-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90"
+              >
+                <Library className="w-3.5 h-3.5" />
+                Official Textbooks Vault
+              </button>
+            </div>
+
+            {onJoinClassroom && (
+              <form onSubmit={handleJoinClassSubmit} className="flex gap-2">
+                <input
+                  type="text"
+                  maxLength={12}
+                  value={joinCodeInput}
+                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                  placeholder="Enter Class Code (e.g., PHY-11A)"
+                  className="life-input flex-1 px-3.5 py-2 rounded-xl text-xs font-mono-num uppercase"
+                />
+                <button
+                  type="submit"
+                  disabled={joiningClass}
+                  className="bg-[#7C5CFA] text-white px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60"
+                >
+                  {joiningClass ? 'Joining...' : 'Join Class'}
+                </button>
+              </form>
+            )}
+
+            {joinError && (
+              <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                {joinError}
+              </p>
+            )}
+
+            {joinedClassrooms.length === 0 ? (
+              <div className="subtle-surface rounded-2xl p-4 text-center text-xs text-[var(--text-muted)]">
+                Ask your teacher for a Join Code from Teacher Studio to unlock shared classroom lessons.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  {joinedClassrooms.map((cls) => (
+                    <div
+                      key={cls.id}
+                      className="subtle-surface rounded-2xl px-3.5 py-2 flex items-center gap-2.5 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-[var(--text-main)]">{cls.className}</p>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          {cls.teacherName} · {cls.subject} · {cls.joinCode}
+                        </p>
+                      </div>
+                      {onLeaveClassroom && (
+                        <button
+                          type="button"
+                          onClick={() => void onLeaveClassroom(cls.id)}
+                          aria-label={`Leave ${cls.className}`}
+                          title="Leave class"
+                          className="p-1 text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {classroomLessons.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-[var(--border-glass)]">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Published Teacher Lessons
+                    </p>
+                    {classroomLessons.slice(0, 4).map((lesson) => (
+                      <button
+                        key={lesson.id}
+                        type="button"
+                        onClick={() => setSelectedLesson(lesson)}
+                        className="w-full subtle-surface hover:border-[#7C5CFA]/40 rounded-2xl p-3 flex items-center justify-between gap-3 text-left cursor-pointer transition"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {lesson.isLiveBoard && (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[10px] font-extrabold">
+                                LIVE
+                              </span>
+                            )}
+                            <span className="text-[11px] font-bold text-[#6344F5] dark:text-violet-300">
+                              {lesson.subject}
+                            </span>
+                            <span className="text-[11px] text-[var(--text-muted)]">
+                              · {lesson.teacherName}
+                            </span>
+                          </div>
+                          <p className="text-xs sm:text-sm font-bold text-[var(--text-main)] truncate mt-0.5">
+                            {lesson.title}
+                          </p>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* RIGHT 5 COLS: DEEP FOCUS ENGINE + HYDRATION + QUICK QUEUE & SCHEDULE */}
@@ -930,7 +1119,14 @@ export function DashboardView({
                         >
                           {task.title}
                         </p>
-                        <p className="text-[11px] text-[var(--text-muted)]">{task.subject}</p>
+                        <p className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 flex-wrap">
+                          <span>{task.subject}</span>
+                          {task.assignedByName && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#F3EEFF] dark:bg-violet-500/20 text-[#6344F5] dark:text-violet-300 font-bold text-[10px]">
+                              Homework · {task.assignedByName}
+                            </span>
+                          )}
+                        </p>
                       </div>
                     </button>
                     <button
@@ -980,15 +1176,11 @@ export function DashboardView({
         </div>
       </div>
 
-      {/* Non-intrusive Free-Tier Ad Placement at bottom of Dashboard feed (hidden during active focus sprint & for Plus/Pro/Admin) */}
-      {!isRunning && (
-        <AdSlot
-          profile={profile}
-          adsEnabled={adsEnabled}
-          placementLabel="Dashboard Study Sponsor"
-          onUpgradeToPlus={() => onSwitchView('plans')}
-        />
-      )}
+      {/* Published / Live Teacher Lesson Viewer Modal */}
+      <TeacherLessonModal
+        lesson={selectedLesson}
+        onClose={() => setSelectedLesson(null)}
+      />
     </section>
   );
 }

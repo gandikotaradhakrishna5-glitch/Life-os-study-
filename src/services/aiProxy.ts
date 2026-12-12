@@ -3,8 +3,10 @@ import { JEE_SYLLABUS } from '../data/jeeSyllabus';
 import { PREVIOUS_QUESTIONS } from '../data/previousQuestions';
 import type {
   ActiveNoteContext,
+  ClassLevel,
   DailyMockQuestion,
   DailyMockTest,
+  LessonStep,
   UserProfile,
 } from '../types';
 
@@ -433,4 +435,128 @@ export function buildOfflineRescueCramSheet(subjectLabel = 'All'): string {
   }
 
   return sections.join('\n');
+}
+
+export interface TeacherLessonDraft {
+  title: string;
+  coreSteps: LessonStep[];
+  workedExamples: string;
+  examBlueprintTips: string;
+  homeworkSummary: string;
+  activeModel: string;
+}
+
+export function buildOfflineTeacherLessonDraft(params: {
+  subject: string;
+  classLevel: ClassLevel;
+  chapterName: string;
+  board?: string;
+}): TeacherLessonDraft {
+  const safeSub = params.subject.trim() || 'Physics';
+  const safeChapter = params.chapterName.trim() || 'Core Concept';
+  const boardLabel = (params.board || 'State Board / JEE').replace('_', ' ');
+
+  return {
+    title: `${safeChapter} — Deep Concept & Exam Walkthrough`,
+    coreSteps: [
+      {
+        title: '1. Hook & Real-Life Analogy',
+        body: `Introduce "${safeChapter}" (${safeSub}, Class ${params.classLevel}) with a concrete classroom demonstration or everyday example so students visualize the physical/logical mechanism before seeing equations.`,
+      },
+      {
+        title: '2. Core Law, Formula & Assumptions',
+        body: `Write the governing principle clearly on the board. Explicitly circle when the formula applies (ideal assumptions, sign conventions, domain constraints, and SI units).`,
+      },
+      {
+        title: '3. Visual / Step-by-Step Derivation',
+        body: `Break the derivation into 3 checkpoint lines: (a) Setup & diagram/variables, (b) Substitution / conservation rule, (c) Final boxed expression with limiting-case check.`,
+      },
+      {
+        title: '4. Rapid Class Check (2-Minute Poll)',
+        body: `Ask the class one boundary-case question: "What happens to the final answer if the key parameter doubles?" Confirm misconceptions before moving to numericals.`,
+      },
+    ],
+    workedExamples: [
+      `Example 1 (Foundation Board Level · 4M):`,
+      `State the fundamental law of ${safeChapter} and solve a direct substitution problem showing given data, formula line, intermediate units, and boxed final answer.`,
+      ``,
+      `Example 2 (Competitive / Application Level):`,
+      `Present a multi-step variation combining two conditions in ${safeChapter}. Highlight the common sign/unit trap students make mid-calculation.`,
+    ].join('\n'),
+    examBlueprintTips: [
+      `• ${boardLabel} Weightage Focus: Emphasize neat labeled diagrams and boxed final formulas (earns 1–2 step marks even if final arithmetic slips).`,
+      `• 8M / 7M LAQ Strategy: Always state assumptions before integrating or substituting limits.`,
+      `• 2M VSAQ Trap: Never omit SI units or vector direction signs in final statements.`,
+    ].join('\n'),
+    homeworkSummary: `Solve 5 conceptual + numerical questions on ${safeChapter} from the NCERT/SCERT exercise and log any missed formula in your Mistake Vault.`,
+    activeModel: 'Offline Teaching Assistant',
+  };
+}
+
+interface RawLessonDraftPayload {
+  title?: unknown;
+  coreSteps?: Array<{ title?: unknown; body?: unknown }>;
+  workedExamples?: unknown;
+  examBlueprintTips?: unknown;
+  homeworkSummary?: unknown;
+}
+
+export async function generateTeacherLessonDraft(params: {
+  subject: string;
+  classLevel: ClassLevel;
+  chapterName: string;
+  board?: string;
+}): Promise<TeacherLessonDraft> {
+  const proxyUrl = getAiProxyUrl();
+  if (!proxyUrl) {
+    return buildOfflineTeacherLessonDraft(params);
+  }
+
+  try {
+    const res = await callAiProxy({
+      systemInstruction:
+        'You are a master Indian Class 1-12 & JEE/NEET educator creating structured classroom lesson decks. Return ONLY valid JSON.',
+      prompt: [
+        `Draft a classroom-ready teaching lesson for Class ${params.classLevel} ${params.subject}, Chapter: "${params.chapterName}" (Board/Exam focus: ${params.board || 'State Board & Competitive'}).`,
+        'Return strictly JSON matching this exact schema:',
+        '{',
+        '  "title": "Concise engaging lesson title",',
+        '  "coreSteps": [ { "title": "1. ...", "body": "Clear teaching point with real-life analogy or formula" } ],',
+        '  "workedExamples": "2 clear step-by-step worked examples or derivations using Unicode math",',
+        '  "examBlueprintTips": "Common student mistakes and 8M/4M/2M marking rubric tips",',
+        '  "homeworkSummary": "1 concise practice assignment"',
+        '}',
+        'Include 4-5 coreSteps. Keep notation crisp Unicode (x², √, ∫, →, Δ).',
+      ].join('\n'),
+    });
+
+    const parsed = extractJsonObject<RawLessonDraftPayload>(res.text);
+    if (!parsed || !Array.isArray(parsed.coreSteps) || parsed.coreSteps.length === 0) {
+      return buildOfflineTeacherLessonDraft(params);
+    }
+
+    const coreSteps: LessonStep[] = parsed.coreSteps
+      .filter((s) => s && typeof s.title === 'string' && typeof s.body === 'string')
+      .slice(0, 8)
+      .map((s, idx) => ({
+        title: String(s.title).trim().slice(0, 120) || `Step ${idx + 1}`,
+        body: String(s.body).trim().slice(0, 1000) || '',
+      }))
+      .filter((s) => s.body.length > 0);
+
+    if (coreSteps.length === 0) {
+      return buildOfflineTeacherLessonDraft(params);
+    }
+
+    return {
+      title: String(parsed.title || `${params.chapterName} — Lesson Deck`).trim().slice(0, 160),
+      coreSteps,
+      workedExamples: String(parsed.workedExamples || '').trim().slice(0, 5800),
+      examBlueprintTips: String(parsed.examBlueprintTips || '').trim().slice(0, 2800),
+      homeworkSummary: String(parsed.homeworkSummary || '').trim().slice(0, 1800),
+      activeModel: res.model || 'AI Teaching Assistant',
+    };
+  } catch {
+    return buildOfflineTeacherLessonDraft(params);
+  }
 }

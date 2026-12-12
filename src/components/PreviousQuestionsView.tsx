@@ -1,22 +1,29 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Crown,
   Eye,
   FileText,
+  Lock,
   Plus,
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { AdSlot } from './AdSlot';
 import { PREVIOUS_QUESTIONS } from '../data/previousQuestions';
-import type { JeeClassLevel, PreviousQuestion, PyqExamType, UserProfile } from '../types';
+import type {
+  JeeClassLevel,
+  PaidPlanTier,
+  PreviousQuestion,
+  PyqExamType,
+  UserPlan,
+} from '../types';
 
 interface PreviousQuestionsViewProps {
-  profile: UserProfile;
-  adsEnabled: boolean;
   customPyqs: PreviousQuestion[];
-  onUpgradeToPlus: () => void;
+  userPlan?: UserPlan;
+  isAdmin?: boolean;
+  onRequestUpgrade?: (tier: PaidPlanTier, featureLabel: string) => void;
   onCreateCustomPyq: (input: {
     examType: PyqExamType;
     classLevel: JeeClassLevel;
@@ -34,18 +41,20 @@ interface PreviousQuestionsViewProps {
 }
 
 const MARKS_FILTERS = ['All', '8M LAQ', '7M LAQ', '4M SAQ', '2M VSAQ', 'MCQ'] as const;
+const FREE_PYQ_SOLUTION_PREVIEW_COUNT = 5;
 
 export function PreviousQuestionsView({
-  profile,
-  adsEnabled,
   customPyqs,
-  onUpgradeToPlus,
+  userPlan = 'free',
+  isAdmin = false,
+  onRequestUpgrade,
   onCreateCustomPyq,
   onDeleteCustomPyq,
   onAskAiTutor,
   onSaveAsMemoryCard,
   embedded = false,
 }: PreviousQuestionsViewProps) {
+  const hasFullPyqAccess = isAdmin || userPlan === 'pro';
   const [examFilter, setExamFilter] = useState<'all' | PyqExamType>('all');
   const [classFilter, setClassFilter] = useState<'all' | JeeClassLevel>('all');
   const [marksFilter, setMarksFilter] = useState<string>('All');
@@ -102,7 +111,7 @@ export function PreviousQuestionsView({
     });
   }, [allPyqs, examFilter, classFilter, subjectFilter, marksFilter, searchQuery]);
 
-  const handleSaveCustomPyq = async (e: React.FormEvent) => {
+  const handleSaveCustomPyq = async (e: FormEvent) => {
     e.preventDefault();
     if (!pyqQuestion.trim() || !pyqSolution.trim() || saving) return;
     setSaving(true);
@@ -374,6 +383,35 @@ export function PreviousQuestionsView({
         )}
       </div>
 
+      {/* PYQ Vault Pro Upsell Banner (Free / Plus users) */}
+      {!hasFullPyqAccess && onRequestUpgrade && filteredPyqs.length > FREE_PYQ_SOLUTION_PREVIEW_COUNT && (
+        <div className="bento-pastel-mint rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+              <Crown className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs sm:text-sm font-extrabold text-[var(--text-main)]">
+                Previewing first {FREE_PYQ_SOLUTION_PREVIEW_COUNT} step-by-step PYQ solutions
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Upgrade to Pro (₹99/mo) to unlock the Full PYQ Vault with step-by-step solutions across all {allPyqs.length} questions.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onRequestUpgrade('pro', 'Full PYQ Vault with step-by-step solutions')
+            }
+            className="aura-violet-banner text-white px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <Crown className="w-3.5 h-3.5" />
+            Unlock Pro (₹99/mo)
+          </button>
+        </div>
+      )}
+
       {/* PYQ QUESTION CARDS */}
       {filteredPyqs.length === 0 ? (
         <div className="bento-card p-10 text-center space-y-2">
@@ -385,7 +423,9 @@ export function PreviousQuestionsView({
       ) : (
         <div className="space-y-4">
           {filteredPyqs.map((pyq, idx) => {
-            const isRevealed = Boolean(revealedIds[pyq.id]);
+            const isSolutionLocked =
+              !hasFullPyqAccess && !pyq.isCustom && idx >= FREE_PYQ_SOLUTION_PREVIEW_COUNT;
+            const isRevealed = !isSolutionLocked && Boolean(revealedIds[pyq.id]);
             const examLabel =
               pyq.examType === 'TG_IPE'
                 ? 'TG Board IPE'
@@ -399,13 +439,8 @@ export function PreviousQuestionsView({
                   ? 'bg-[#E8F8EE] dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
                   : 'bg-[#F3EEFF] dark:bg-violet-500/20 text-[#6344F5] dark:text-violet-300';
 
-            const showAdAfterThisCard =
-              (filteredPyqs.length > 2 && idx === 1) ||
-              (filteredPyqs.length <= 2 && idx === filteredPyqs.length - 1);
-
             return (
-              <React.Fragment key={pyq.id}>
-                <article className="bento-card p-5 sm:p-6 space-y-3.5">
+              <article key={pyq.id} className="bento-card p-5 sm:p-6 space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${examBadgeClass}`}>
@@ -451,21 +486,34 @@ export function PreviousQuestionsView({
                   )}
 
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setRevealedIds((prev) => ({ ...prev, [pyq.id]: !prev[pyq.id] }))
-                      }
-                      className="subtle-surface px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer text-[var(--text-main)]"
-                    >
-                      <Eye className="w-3.5 h-3.5 text-[#7C5CFA]" />
-                      {isRevealed ? 'Hide Step-by-Step Solution' : 'View Step-by-Step Solution'}
-                      {isRevealed ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
-                    </button>
+                    {isSolutionLocked && onRequestUpgrade ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onRequestUpgrade('pro', 'Full PYQ Vault with step-by-step solutions')
+                        }
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer bento-pastel-lavender text-[#6344F5] dark:text-violet-300 hover:opacity-90 transition"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        Unlock Step-by-Step Solution (Pro)
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRevealedIds((prev) => ({ ...prev, [pyq.id]: !prev[pyq.id] }))
+                        }
+                        className="subtle-surface px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer text-[var(--text-main)]"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-[#7C5CFA]" />
+                        {isRevealed ? 'Hide Step-by-Step Solution' : 'View Step-by-Step Solution'}
+                        {isRevealed ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -492,16 +540,6 @@ export function PreviousQuestionsView({
                     )}
                   </div>
                 </article>
-
-                {showAdAfterThisCard && (
-                  <AdSlot
-                    profile={profile}
-                    adsEnabled={adsEnabled}
-                    placementLabel="PYQ Archive Sponsor"
-                    onUpgradeToPlus={onUpgradeToPlus}
-                  />
-                )}
-              </React.Fragment>
             );
           })}
         </div>

@@ -3,10 +3,12 @@ import {
   BookOpen,
   Brain,
   CheckCircle2,
+  Crown,
   Eye,
   FileText,
   Flame,
   GraduationCap,
+  Lock,
   Plus,
   RotateCcw,
   Sparkles,
@@ -34,6 +36,7 @@ import {
   type JeeSubject,
   type MemoryNote,
   type MemoryNoteSubject,
+  type PaidPlanTier,
   type PreviousQuestion,
   type PyqExamType,
   type UserBoardProgress,
@@ -43,6 +46,8 @@ import {
 
 interface JeeHubViewProps {
   profile: UserProfile;
+  isAdmin?: boolean;
+  onRequestUpgrade?: (tier: PaidPlanTier, featureLabel: string) => void;
   chapterProgress: UserChapterProgress[];
   boardProgress: UserBoardProgress[];
   memoryNotes: MemoryNote[];
@@ -84,8 +89,6 @@ interface JeeHubViewProps {
   onLoadDailyMock: (mockDate: string) => Promise<DailyMockTest>;
   onCompleteDailyMock: (correctCount: number, totalCount: number) => Promise<void>;
   onAskAiTutor: (prompt: string) => void;
-  adsEnabled: boolean;
-  onUpgradeToPlus: () => void;
   initialSubTab?: JeeSubTab;
   initialRescueOnly?: boolean;
 }
@@ -154,6 +157,8 @@ function ChapterAccuracyInput({
 
 export function JeeHubView({
   profile,
+  isAdmin = false,
+  onRequestUpgrade,
   chapterProgress,
   boardProgress,
   memoryNotes,
@@ -169,11 +174,11 @@ export function JeeHubView({
   onLoadDailyMock,
   onCompleteDailyMock,
   onAskAiTutor,
-  adsEnabled,
-  onUpgradeToPlus,
   initialSubTab = 'syllabus',
   initialRescueOnly = false,
 }: JeeHubViewProps) {
+  const hasPlusAccess = isAdmin || profile.plan === 'plus' || profile.plan === 'pro';
+  const hasProAccess = isAdmin || profile.plan === 'pro';
   const [subTab, setSubTab] = useState<JeeSubTab>(initialSubTab);
 
   // Syllabus filter states (JEE)
@@ -225,6 +230,10 @@ export function JeeHubView({
   const [rescueCramModel, setRescueCramModel] = useState<string | null>(null);
 
   const handleGenerateRescueCramSheet = async () => {
+    if (!hasProAccess && onRequestUpgrade) {
+      onRequestUpgrade('pro', '1-Day Exam Rescue Mode & AI 24h Cram Sheet');
+      return;
+    }
     if (rescueCramLoading) return;
     setRescueCramOpen(true);
     setRescueCramLoading(true);
@@ -469,15 +478,19 @@ export function JeeHubView({
   };
 
   useEffect(() => {
-    if (subTab === 'mock' && !dailyMock && !loadingMock) {
+    if (subTab === 'mock' && hasProAccess && !dailyMock && !loadingMock) {
       void fetchTodayMock();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subTab]);
+  }, [subTab, hasProAccess]);
 
   const handleOpenNewMemoryForChapter = (chapter: JeeChapter) => {
+    const mappedSubject: MemoryNoteSubject =
+      chapter.subject === 'Brain Gym'
+        ? 'Mathematics'
+        : (chapter.subject as MemoryNoteSubject);
     setMemClass(chapter.classLevel);
-    setMemSubject(chapter.subject);
+    setMemSubject(mappedSubject);
     setMemChapter(chapter.chapterName);
     setMemIsRescue(chapter.oneDayPriority);
     setShowAddMemory(true);
@@ -907,15 +920,25 @@ export function JeeHubView({
             <div className="flex items-center gap-2.5 flex-wrap">
               <button
                 type="button"
-                onClick={() => setBoardGunshotOnly((prev) => !prev)}
+                onClick={() => {
+                  if (!hasPlusAccess && onRequestUpgrade) {
+                    onRequestUpgrade('plus', 'IPE Gunshot Questions & high-yield filter');
+                    return;
+                  }
+                  setBoardGunshotOnly((prev) => !prev);
+                }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
                   boardGunshotOnly
                     ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/35'
                     : 'subtle-surface text-[var(--text-muted)]'
                 }`}
               >
-                <Flame className="w-3.5 h-3.5" />
-                Gunshot IPE Only
+                {hasPlusAccess ? (
+                  <Flame className="w-3.5 h-3.5" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5 text-[#7C5CFA]" />
+                )}
+                Gunshot IPE Only {!hasPlusAccess ? '(Plus)' : ''}
               </button>
 
               <input
@@ -1074,10 +1097,10 @@ export function JeeHubView({
       {subTab === 'pyqs' && (
         <PreviousQuestionsView
           embedded
-          profile={profile}
-          adsEnabled={adsEnabled}
+          userPlan={profile.plan}
+          isAdmin={isAdmin}
+          onRequestUpgrade={onRequestUpgrade}
           customPyqs={customPyqs}
-          onUpgradeToPlus={onUpgradeToPlus}
           onCreateCustomPyq={onCreateCustomPyq}
           onDeleteCustomPyq={onDeleteCustomPyq}
           onAskAiTutor={onAskAiTutor}
@@ -1086,7 +1109,33 @@ export function JeeHubView({
       )}
 
       {/* SUB-TAB 4: CACHED DAILY JEE MOCK TEST */}
-      {subTab === 'mock' && (
+      {subTab === 'mock' && !hasProAccess && (
+        <div className="bento-card p-8 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bento-pastel-lavender text-[#6344F5] dark:text-violet-300 flex items-center justify-center mx-auto">
+            <Lock className="w-5 h-5" />
+          </div>
+          <div className="max-w-md mx-auto space-y-1.5">
+            <h3 className="text-lg font-extrabold tracking-tight text-[var(--text-main)]">
+              Priority AI Mocks (+4 / -1) are on Pro
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+              Upgrade to Pro (₹99/mo) to unlock daily Physics, Chemistry &amp; Maths AI mock sprints, 1-Day Exam Rescue Mode, and the Full PYQ Vault.
+            </p>
+          </div>
+          {onRequestUpgrade && (
+            <button
+              type="button"
+              onClick={() => onRequestUpgrade('pro', 'Priority AI Mocks (+4 / -1 Scoring)')}
+              className="aura-violet-banner text-white px-6 py-2.5 rounded-full text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer"
+            >
+              <Crown className="w-4 h-4" />
+              Upgrade to Pro (₹99/mo)
+            </button>
+          )}
+        </div>
+      )}
+
+      {subTab === 'mock' && hasProAccess && (
         <div className="bento-card p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[var(--border-glass)]">
             <div>
@@ -1232,7 +1281,37 @@ export function JeeHubView({
       {/* SUB-TAB 3: SIMPLE MEMORISATION NOTES & 1-DAY EXAM RESCUE */}
       {subTab === 'memory' && (
         <div className="space-y-5">
-          {memoryRescueOnly && (
+          {memoryRescueOnly && !hasProAccess && (
+            <div className="bento-pastel-mint rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-white/90 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-extrabold text-base text-[var(--text-main)]">
+                    1-Day Exam Rescue Mode · Pro Feature
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    Unlock Rapid 24h Quiz Drills, AI 24h Rescue Cram Sheets, and Gunshot priority chapters with Pro (₹99/mo).
+                  </p>
+                </div>
+              </div>
+              {onRequestUpgrade && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onRequestUpgrade('pro', '1-Day Exam Rescue Mode & AI 24h Cram Sheet')
+                  }
+                  className="aura-violet-banner text-white px-5 py-2.5 rounded-full text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer shrink-0"
+                >
+                  <Crown className="w-4 h-4" />
+                  Unlock Pro (₹99/mo)
+                </button>
+              )}
+            </div>
+          )}
+
+          {memoryRescueOnly && hasProAccess && (
             <div className="space-y-4">
               <div className="bento-pastel-amber rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">

@@ -24,18 +24,29 @@ import {
   OFFLINE_DAILY_MOCK_QUESTIONS,
 } from './aiProxy';
 import {
+  syncSupabasePaymentReview,
+  syncSupabasePaymentSettings,
+  syncSupabasePaymentSubmission,
+} from './supabaseClient';
+import {
   addDaysToIsoDate,
   BOOTSTRAPPED_ADMIN_EMAIL,
   computeInitials,
   computeNextSpacedRepetition,
+  DEFAULT_MERCHANT_NAME,
+  DEFAULT_UPI_ID,
   getDayLabelFromDate,
   getRecentIsoDates,
   getTodayIsoDate,
   MAX_ADMINS_LIMIT,
+  type AcademicStream,
   type AdminRecord,
   type AssessmentCategory,
   type BillingCycle,
   type ChapterStatus,
+  type ClassLevel,
+  type Classroom,
+  type ClassroomMember,
   type ClassmatePeer,
   type CourseGrade,
   type DailyMockQuestion,
@@ -47,11 +58,12 @@ import {
   type JeeClassLevel,
   type JeeSubject,
   type LeaderboardEntry,
+  type LessonStep,
   type MemoryNote,
   type MemoryNoteSubject,
   type PaidPlanTier,
-  type PaymentMethodType,
   type PaymentRecord,
+  type PaymentSettings,
   type PriorityLevel,
   type PreviousQuestion,
   type PyqExamType,
@@ -59,7 +71,11 @@ import {
   type SleepQuality,
   type SmartNote,
   type StudyLog,
+  type StudyResource,
+  type StudyResourceBoardTag,
+  type StudyResourceCategory,
   type StudyTask,
+  type TeacherLesson,
   type ThemeId,
   type UserBoardProgress,
   type UserChapterProgress,
@@ -94,12 +110,20 @@ export async function ensureUserProfileAndSeed(
     handleFirestoreError(error, OperationType.GET, userPath);
   }
 
+  const safeEmail = (authEmail || '').trim().slice(0, 120);
+
   if (!profile) {
     const newProfilePayload = {
       ownerId: uid,
       displayName: defaultName,
+      email: safeEmail,
       initials: computeInitials(defaultName),
       examTarget: 'JEE & Board Prep',
+      stateName: 'Telangana',
+      board: 'TG_IPE',
+      classLevel: '11' as ClassLevel,
+      stream: 'MPC' as AcademicStream,
+      onboardingDone: isBootstrappedOwner,
       role: 'student' as UserRole,
       plan: 'free' as UserPlan,
       activeSubject: 'Physics',
@@ -128,6 +152,13 @@ export async function ensureUserProfileAndSeed(
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, userPath);
     }
+  } else if (typeof profile.onboardingDone !== 'boolean') {
+    profile = {
+      ...profile,
+      board: profile.board || 'TG_IPE',
+      stream: profile.stream || 'MPC',
+      onboardingDone: true,
+    };
   }
 
   // Backfill legacy profiles created prior to RBAC/plan/live-status fields
@@ -158,6 +189,29 @@ export async function ensureUserProfileAndSeed(
       };
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, userPath);
+    }
+  }
+
+  // Backfill email, classLevel, or stateName if missing on existing user doc
+  if ((safeEmail && profile.email !== safeEmail) || !profile.classLevel || !profile.stateName) {
+    const nextEmail = safeEmail || profile.email || '';
+    const nextClassLevel: ClassLevel = profile.classLevel || '11';
+    const nextStateName = profile.stateName || 'Telangana';
+    try {
+      await updateDoc(userRef, {
+        email: nextEmail,
+        classLevel: nextClassLevel,
+        stateName: nextStateName,
+        updatedAt: serverTimestamp(),
+      });
+      profile = {
+        ...profile,
+        email: nextEmail,
+        classLevel: nextClassLevel,
+        stateName: nextStateName,
+      };
+    } catch {
+      // Non-fatal metadata backfill
     }
   }
 
@@ -814,100 +868,177 @@ export async function adminUpdateUserRoleAndPlan(
   }
 }
 
-export function subscribeMonetizationConfig(
-  onData: (freeTierAdsEnabled: boolean) => void
+export function subscribePaymentSettings(
+  onData: (settings: PaymentSettings) => void
 ): Unsubscribe {
-  const path = 'config/monetization';
+  const path = 'config/paymentSettings';
   return onSnapshot(
-    doc(db, 'config', 'monetization'),
+    doc(db, 'config', 'paymentSettings'),
     (snap) => {
-      if (!snap.exists()) {
-        onData(true);
-        return;
+      if (snap.exists()) {
+        const raw = snap.data() as Partial<PaymentSettings>;
+        onData({
+          upiId: raw.upiId?.trim() || DEFAULT_UPI_ID,
+          merchantName: raw.merchantName?.trim() || DEFAULT_MERCHANT_NAME,
+          updatedBy: raw.updatedBy,
+          updatedAt: raw.updatedAt,
+        });
+      } else {
+        onData({
+          upiId: DEFAULT_UPI_ID,
+          merchantName: DEFAULT_MERCHANT_NAME,
+        });
       }
-      const data = snap.data();
-      onData(data?.freeTierAdsEnabled !== false);
     },
-    (err) => handleFirestoreError(err, OperationType.GET, path)
+    () => {
+      onData({
+        upiId: DEFAULT_UPI_ID,
+        merchantName: DEFAULT_MERCHANT_NAME,
+      });
+    }
   );
 }
 
-export async function updateMonetizationConfig(
-  actorUid: string,
-  freeTierAdsEnabled: boolean
-): Promise<void> {
-  const path = 'config/monetization';
-  const ref = doc(db, 'config', 'monetization');
+export async function savePaymentSettings(
+  adminUid: string,
+  input: { upiId: string; merchantName: string }
+): Promise<PaymentSettings> {
+  const path = 'config/paymentSettings';
+  const safeUpiId = input.upiId.trim().slice(0, 100);
+  const safeMerchant = input.merchantName.trim().slice(0, 60) || DEFAULT_MERCHANT_NAME;
+  if (safeUpiId.length < 3 || !safeUpiId.includes('@')) {
+    throw new Error('Please enter a valid UPI ID (e.g., name@okaxis).');
+  }
+
   try {
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      await updateDoc(ref, {
-        freeTierAdsEnabled,
-        updatedBy: actorUid,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(ref, {
-        freeTierAdsEnabled,
-        updatedBy: actorUid,
-        updatedAt: serverTimestamp(),
-      });
-    }
+    await setDoc(doc(db, 'config', 'paymentSettings'), {
+      upiId: safeUpiId,
+      merchantName: safeMerchant,
+      updatedBy: adminUid,
+      updatedAt: serverTimestamp(),
+    });
+    void syncSupabasePaymentSettings({ upiId: safeUpiId, merchantName: safeMerchant });
+    return {
+      upiId: safeUpiId,
+      merchantName: safeMerchant,
+      updatedBy: adminUid,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
-export async function completeSubscriptionPayment(
+export async function submitUpiPaymentForApproval(
   uid: string,
-  studentName: string,
+  profile: UserProfile,
+  userEmail: string | null,
   input: {
     planPurchased: PaidPlanTier;
-    billingCycle: BillingCycle;
+    billingCycle?: BillingCycle;
     amountInr: number;
-    promoCode: string;
-    paymentMethod: PaymentMethodType;
-    gatewayOrderId: string;
-    gatewayPaymentId: string;
+    utrReference: string;
+    promoCode?: string;
   }
 ): Promise<PaymentRecord> {
   const payRef = doc(collection(db, 'payments'));
-  const userRef = doc(db, 'users', uid);
-  const safeName = studentName.trim().slice(0, 80) || 'Scholar';
-  const safeOrderId = input.gatewayOrderId.trim().slice(0, 80) || `order_${Date.now()}`;
-  const safePaymentId = input.gatewayPaymentId.trim().slice(0, 80);
-  const safePromo = input.promoCode.trim().toUpperCase().slice(0, 24);
-  const safeAmount = Math.min(50000, Math.max(0, Math.round(input.amountInr)));
+  const cleanUtr = input.utrReference.trim().replace(/\s+/g, '').slice(0, 80);
+  if (cleanUtr.length < 6) {
+    throw new Error('Please enter a valid 12-digit UPI Transaction ID / UTR reference number.');
+  }
+
+  const safeName = profile.displayName.trim().slice(0, 80) || 'Scholar';
+  const safeEmail = (userEmail || profile.email || '').trim().slice(0, 120);
+  const safeClass = String(profile.classLevel || '11').slice(0, 8);
+  const safeState = (profile.stateName || 'Telangana').trim().slice(0, 60);
+  const safeOrderId = `LIFEOS-${Date.now().toString(36).toUpperCase()}-${Math.random()
+    .toString(36)
+    .slice(2, 6)
+    .toUpperCase()}`;
+  const safeAmount = Math.min(50000, Math.max(1, Math.round(input.amountInr)));
+  const safePromo = (input.promoCode || '').trim().toUpperCase().slice(0, 24);
+  const billingCycle: BillingCycle = input.billingCycle || 'monthly';
 
   const payload = {
     userId: uid,
     studentName: safeName,
+    studentEmail: safeEmail,
+    classLevel: safeClass,
+    stateName: safeState,
     planPurchased: input.planPurchased,
-    billingCycle: input.billingCycle,
+    billingCycle,
     amountInr: safeAmount,
     promoCode: safePromo,
-    paymentMethod: input.paymentMethod,
+    paymentMethod: 'upi' as const,
     gatewayOrderId: safeOrderId,
-    gatewayPaymentId: safePaymentId,
-    status: 'paid' as const,
+    gatewayPaymentId: cleanUtr,
+    status: 'pending' as const,
     createdAt: serverTimestamp(),
   };
 
   try {
-    const batch = writeBatch(db);
-    batch.set(payRef, payload);
-    batch.update(userRef, {
-      plan: input.planPurchased,
-      updatedAt: serverTimestamp(),
+    await setDoc(payRef, payload);
+    void syncSupabasePaymentSubmission({
+      planPurchased: input.planPurchased,
+      billingCycle,
+      amountInr: safeAmount,
+      gatewayOrderId: safeOrderId,
+      gatewayPaymentId: cleanUtr,
+      promoCode: safePromo,
     });
-    await batch.commit();
     return {
       id: payRef.id,
       ...payload,
       createdAt: undefined,
     };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `payments/${payRef.id}`);
+    handleFirestoreError(error, OperationType.CREATE, `payments/${payRef.id}`);
+  }
+}
+
+export async function adminApprovePayment(
+  adminUid: string,
+  payment: PaymentRecord
+): Promise<void> {
+  const payRef = doc(db, 'payments', payment.id);
+  const userRef = doc(db, 'users', payment.userId);
+  try {
+    const batch = writeBatch(db);
+    batch.update(payRef, {
+      status: 'paid',
+      reviewedBy: adminUid,
+      reviewedAt: serverTimestamp(),
+    });
+    batch.update(userRef, {
+      plan: payment.planPurchased,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    void syncSupabasePaymentReview({
+      gatewayOrderId: payment.gatewayOrderId,
+      status: 'paid',
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `payments/${payment.id}`);
+  }
+}
+
+export async function adminRejectPayment(
+  adminUid: string,
+  payment: PaymentRecord
+): Promise<void> {
+  const payRef = doc(db, 'payments', payment.id);
+  try {
+    await updateDoc(payRef, {
+      status: 'failed',
+      reviewedBy: adminUid,
+      reviewedAt: serverTimestamp(),
+    });
+    void syncSupabasePaymentReview({
+      gatewayOrderId: payment.gatewayOrderId,
+      status: 'failed',
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `payments/${payment.id}`);
   }
 }
 
@@ -929,10 +1060,27 @@ export function subscribeUserPayments(
   );
 }
 
+export function subscribeAllPaymentsForAdmin(
+  onData: (payments: PaymentRecord[]) => void
+): Unsubscribe {
+  const path = 'payments';
+  const q = query(collection(db, path), limit(150));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentRecord, 'id'>) }))
+        .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
+      onData(items);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
 export async function fetchAllPaymentRecords(): Promise<PaymentRecord[]> {
   const path = 'payments';
   try {
-    const snap = await getDocs(query(collection(db, path), limit(100)));
+    const snap = await getDocs(query(collection(db, path), limit(150)));
     return snap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentRecord, 'id'>) }))
       .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
@@ -1057,6 +1205,8 @@ export async function updateUserProfileSettings(
   updates: {
     displayName: string;
     examTarget: string;
+    classLevel?: ClassLevel;
+    stateName?: string;
     dailyFocusGoalMinutes: number;
     dailyWaterGoal: number;
     subjects: string[];
@@ -1073,17 +1223,25 @@ export async function updateUserProfileSettings(
     .slice(0, 12);
   const safeSubjects = subjects.length > 0 ? subjects : ['Physics', 'Maths', 'Chemistry'];
 
+  const payload: Record<string, unknown> = {
+    displayName,
+    initials,
+    examTarget,
+    dailyFocusGoalMinutes,
+    dailyWaterGoal,
+    subjects: safeSubjects,
+    updatedAt: serverTimestamp(),
+  };
+  if (updates.classLevel) {
+    payload.classLevel = updates.classLevel;
+  }
+  if (typeof updates.stateName === 'string' && updates.stateName.trim()) {
+    payload.stateName = updates.stateName.trim().slice(0, 60);
+  }
+
   const path = `users/${uid}`;
   try {
-    await updateDoc(doc(db, 'users', uid), {
-      displayName,
-      initials,
-      examTarget,
-      dailyFocusGoalMinutes,
-      dailyWaterGoal,
-      subjects: safeSubjects,
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(doc(db, 'users', uid), payload);
 
     const lbRef = doc(db, 'leaderboard', uid);
     const lbSnap = await getDoc(lbRef);
@@ -1165,20 +1323,35 @@ export async function deleteTask(uid: string, taskId: string): Promise<void> {
 
 export async function createSmartNote(
   uid: string,
-  input: { title: string; subject: string; content: string; formulaSnippet: string }
+  input: {
+    title: string;
+    subject: string;
+    content: string;
+    formulaSnippet: string;
+    isMistake?: boolean;
+    errorReason?: string;
+    isResolved?: boolean;
+  }
 ): Promise<string> {
   const path = `users/${uid}/notes`;
+  const payload: Record<string, unknown> = {
+    ownerId: uid,
+    title: input.title.trim().slice(0, 120) || 'Untitled Note',
+    subject: input.subject.trim().slice(0, 40) || 'General',
+    content: input.content.slice(0, 12000),
+    formulaSnippet: input.formulaSnippet.slice(0, 500),
+    pinned: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof input.isMistake === 'boolean') payload.isMistake = input.isMistake;
+  if (typeof input.errorReason === 'string' && input.errorReason.trim()) {
+    payload.errorReason = input.errorReason.trim().slice(0, 80);
+  }
+  if (typeof input.isResolved === 'boolean') payload.isResolved = input.isResolved;
+
   try {
-    const ref = await addDoc(collection(db, path), {
-      ownerId: uid,
-      title: input.title.trim().slice(0, 120) || 'Untitled Note',
-      subject: input.subject.trim().slice(0, 40) || 'General',
-      content: input.content.slice(0, 12000),
-      formulaSnippet: input.formulaSnippet.slice(0, 500),
-      pinned: false,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    const ref = await addDoc(collection(db, path), payload);
     return ref.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -1188,18 +1361,34 @@ export async function createSmartNote(
 export async function updateSmartNote(
   uid: string,
   noteId: string,
-  updates: { title: string; subject: string; content: string; formulaSnippet: string; pinned: boolean }
+  updates: {
+    title: string;
+    subject: string;
+    content: string;
+    formulaSnippet: string;
+    pinned: boolean;
+    isMistake?: boolean;
+    errorReason?: string;
+    isResolved?: boolean;
+  }
 ): Promise<void> {
   const path = `users/${uid}/notes/${noteId}`;
+  const payload: Record<string, unknown> = {
+    title: updates.title.trim().slice(0, 120) || 'Untitled Note',
+    subject: updates.subject.trim().slice(0, 40) || 'General',
+    content: updates.content.slice(0, 12000),
+    formulaSnippet: updates.formulaSnippet.slice(0, 500),
+    pinned: updates.pinned,
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof updates.isMistake === 'boolean') payload.isMistake = updates.isMistake;
+  if (typeof updates.errorReason === 'string') {
+    payload.errorReason = updates.errorReason.trim().slice(0, 80);
+  }
+  if (typeof updates.isResolved === 'boolean') payload.isResolved = updates.isResolved;
+
   try {
-    await updateDoc(doc(db, path), {
-      title: updates.title.trim().slice(0, 120) || 'Untitled Note',
-      subject: updates.subject.trim().slice(0, 40) || 'General',
-      content: updates.content.slice(0, 12000),
-      formulaSnippet: updates.formulaSnippet.slice(0, 500),
-      pinned: updates.pinned,
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(doc(db, path), payload);
   } catch (error) {
     const code = (error as { code?: string })?.code;
     const msg = error instanceof Error ? error.message : String(error);
@@ -2360,6 +2549,598 @@ export async function createCustomPyq(
 
 export async function deleteCustomPyq(uid: string, pyqId: string): Promise<void> {
   const path = `users/${uid}/customPyqs/${pyqId}`;
+  try {
+    await deleteDoc(doc(db, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- Onboarding Role Selection & Student/Teacher Switcher ---
+
+export async function completeUserOnboarding(
+  uid: string,
+  profile: UserProfile,
+  updates: {
+    role: 'student' | 'teacher';
+    displayName: string;
+    classLevel: ClassLevel;
+    stateName: string;
+    board: string;
+    stream: AcademicStream;
+    examTarget: string;
+    subjects: string[];
+  }
+): Promise<void> {
+  const path = `users/${uid}`;
+  const displayName = updates.displayName.trim().slice(0, 80) || profile.displayName || 'Scholar';
+  const initials = computeInitials(displayName);
+  const examTarget = updates.examTarget.trim().slice(0, 100) || 'JEE & Board Prep';
+  const stateName = updates.stateName.trim().slice(0, 60) || 'Telangana';
+  const board = updates.board.trim().slice(0, 40) || 'TG_IPE';
+  const safeSubjects =
+    updates.subjects
+      .map((s) => s.trim().slice(0, 40))
+      .filter(Boolean)
+      .slice(0, 12);
+  const subjects =
+    safeSubjects.length > 0 ? safeSubjects : ['Physics', 'Maths', 'Chemistry'];
+
+  // Never overwrite an admin's DB role via onboarding
+  const effectiveRole: UserRole =
+    profile.role === 'admin' ? 'admin' : updates.role;
+
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      role: effectiveRole,
+      onboardingDone: true,
+      displayName,
+      initials,
+      examTarget,
+      classLevel: updates.classLevel,
+      stateName,
+      board,
+      stream: updates.stream,
+      subjects,
+      updatedAt: serverTimestamp(),
+    });
+
+    const lbRef = doc(db, 'leaderboard', uid);
+    const lbSnap = await getDoc(lbRef);
+    if (lbSnap.exists()) {
+      await updateDoc(lbRef, {
+        displayName,
+        initials,
+        examTarget,
+        isPublic: true,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function switchStudentTeacherRole(
+  uid: string,
+  nextRole: 'student' | 'teacher'
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      role: nextRole,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// --- Teacher Studio: Classrooms, Roster, Structured Lessons & Homework ---
+
+function buildJoinCode(subject: string, classLevel: ClassLevel): string {
+  const prefix = (subject.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 3) || 'CLS');
+  const suffix = Math.random().toString(36).slice(2, 5).toUpperCase();
+  const raw = `${prefix}-${classLevel}${suffix}`.replace(/[^A-Z0-9-]/g, '');
+  return raw.slice(0, 12);
+}
+
+export function subscribeTeacherClassrooms(
+  teacherUid: string,
+  onData: (classrooms: Classroom[]) => void
+): Unsubscribe {
+  const path = 'classrooms';
+  const q = query(collection(db, path), where('teacherId', '==', teacherUid), limit(40));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<Classroom, 'id'>) }))
+        .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
+      onData(items);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export function subscribeTeacherClassroomMembers(
+  teacherUid: string,
+  onData: (members: ClassroomMember[]) => void
+): Unsubscribe {
+  const path = 'classroomMembers';
+  const q = query(collection(db, path), where('teacherId', '==', teacherUid), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<ClassroomMember, 'id'>) }))
+        .sort((a, b) => b.xp - a.xp);
+      onData(items);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export function subscribeTeacherLessons(
+  teacherUid: string,
+  onData: (lessons: TeacherLesson[]) => void
+): Unsubscribe {
+  const path = 'lessons';
+  const q = query(collection(db, path), where('teacherId', '==', teacherUid), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<TeacherLesson, 'id'>) }))
+        .sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
+      onData(items);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function createClassroom(
+  teacherProfile: UserProfile,
+  input: {
+    className: string;
+    subject: string;
+    classLevel: ClassLevel;
+    stream: AcademicStream | 'ALL';
+    stateName: string;
+    board: string;
+  }
+): Promise<Classroom> {
+  const path = 'classrooms';
+  const ref = doc(collection(db, path));
+  const className = input.className.trim().slice(0, 100) || 'Class Batch';
+  const subject = input.subject.trim().slice(0, 40) || 'Physics';
+  const joinCode = buildJoinCode(subject, input.classLevel);
+  const payload = {
+    teacherId: teacherProfile.ownerId,
+    teacherName: teacherProfile.displayName.trim().slice(0, 80) || 'Educator',
+    className,
+    subject,
+    classLevel: input.classLevel,
+    stream: input.stream,
+    stateName: input.stateName.trim().slice(0, 60) || 'Telangana',
+    board: input.board.trim().slice(0, 40) || 'TG_IPE',
+    joinCode,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(ref, payload);
+    return {
+      id: ref.id,
+      ...payload,
+      createdAt: undefined,
+      updatedAt: undefined,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `${path}/${ref.id}`);
+  }
+}
+
+export async function deleteClassroom(classroomId: string): Promise<void> {
+  const path = `classrooms/${classroomId}`;
+  try {
+    await deleteDoc(doc(db, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveTeacherLesson(
+  teacherProfile: UserProfile,
+  input: {
+    classroomId: string;
+    subject: string;
+    classLevel: ClassLevel;
+    chapterName: string;
+    title: string;
+    coreSteps: LessonStep[];
+    workedExamples: string;
+    examBlueprintTips: string;
+    homeworkSummary: string;
+    isLiveBoard: boolean;
+    published: boolean;
+  },
+  existingLessonId?: string
+): Promise<string> {
+  const safeSteps = input.coreSteps
+    .map((s, idx) => ({
+      title: s.title.trim().slice(0, 120) || `Step ${idx + 1}`,
+      body: s.body.trim().slice(0, 1200),
+    }))
+    .filter((s) => s.body.length > 0)
+    .slice(0, 12);
+
+  if (safeSteps.length === 0) {
+    safeSteps.push({
+      title: '1. Core Concept Overview',
+      body: 'Introduce the foundational definition, assumptions, and units clearly.',
+    });
+  }
+
+  const basePayload = {
+    teacherName: teacherProfile.displayName.trim().slice(0, 80) || 'Educator',
+    subject: input.subject.trim().slice(0, 40) || 'Physics',
+    classLevel: input.classLevel,
+    chapterName: input.chapterName.trim().slice(0, 140) || 'Core Chapter',
+    title: input.title.trim().slice(0, 160) || 'Classroom Lesson',
+    coreSteps: safeSteps,
+    workedExamples: input.workedExamples.trim().slice(0, 6000),
+    examBlueprintTips: input.examBlueprintTips.trim().slice(0, 3000),
+    homeworkSummary: input.homeworkSummary.trim().slice(0, 2000),
+    isLiveBoard: Boolean(input.isLiveBoard),
+    published: Boolean(input.published),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (existingLessonId) {
+    const path = `lessons/${existingLessonId}`;
+    try {
+      await updateDoc(doc(db, path), basePayload);
+      return existingLessonId;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  } else {
+    const path = 'lessons';
+    const ref = doc(collection(db, path));
+    try {
+      await setDoc(ref, {
+        classroomId: input.classroomId,
+        teacherId: teacherProfile.ownerId,
+        ...basePayload,
+        createdAt: serverTimestamp(),
+      });
+      return ref.id;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `${path}/${ref.id}`);
+    }
+  }
+}
+
+export async function toggleLessonLiveBoard(
+  lessonId: string,
+  isLiveBoard: boolean
+): Promise<void> {
+  const path = `lessons/${lessonId}`;
+  try {
+    await updateDoc(doc(db, path), {
+      isLiveBoard,
+      published: isLiveBoard ? true : undefined,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTeacherLesson(lessonId: string): Promise<void> {
+  const path = `lessons/${lessonId}`;
+  try {
+    await deleteDoc(doc(db, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function assignHomeworkToClassroom(
+  teacherProfile: UserProfile,
+  classroom: Classroom,
+  memberStudentUids: string[],
+  homework: { title: string; subject: string; priority: PriorityLevel; dueDate: string }
+): Promise<number> {
+  const uniqueUids = Array.from(new Set(memberStudentUids)).filter(Boolean);
+  if (uniqueUids.length === 0) return 0;
+
+  const safeTitle = homework.title.trim().slice(0, 160);
+  if (!safeTitle) return 0;
+  const safeSubject = homework.subject.trim().slice(0, 40) || classroom.subject;
+  const safeDue = /^\d{4}-\d{2}-\d{2}$/.test(homework.dueDate)
+    ? homework.dueDate
+    : getTodayIsoDate();
+  const safeTeacherName = teacherProfile.displayName.trim().slice(0, 80) || 'Teacher';
+
+  try {
+    // Process in chunks of 400 to respect Firestore 500-op batch limits
+    for (let i = 0; i < uniqueUids.length; i += 400) {
+      const chunk = uniqueUids.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const studentUid of chunk) {
+        const taskRef = doc(collection(db, `users/${studentUid}/tasks`));
+        batch.set(taskRef, {
+          ownerId: studentUid,
+          title: safeTitle,
+          subject: safeSubject,
+          priority: homework.priority,
+          dueDate: safeDue,
+          done: false,
+          xpAwarded: false,
+          assignedByTeacherId: teacherProfile.ownerId,
+          assignedByName: safeTeacherName,
+          classroomId: classroom.id,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+    return uniqueUids.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `classrooms/${classroom.id}/homework`);
+  }
+}
+
+// --- Student "My Classes" Join, Subscriptions & Metric Sync ---
+
+export function subscribeStudentMemberships(
+  studentUid: string,
+  onData: (memberships: ClassroomMember[]) => void
+): Unsubscribe {
+  const path = 'classroomMembers';
+  const q = query(collection(db, path), where('studentId', '==', studentUid), limit(30));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ClassroomMember, 'id'>),
+      }));
+      onData(items);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function fetchClassroomsByIds(
+  classroomIds: string[]
+): Promise<Classroom[]> {
+  const uniqueIds = Array.from(new Set(classroomIds)).filter(Boolean);
+  if (uniqueIds.length === 0) return [];
+  const results = await Promise.all(
+    uniqueIds.map(async (cid) => {
+      try {
+        const snap = await getDoc(doc(db, 'classrooms', cid));
+        if (!snap.exists()) return null;
+        return { id: snap.id, ...(snap.data() as Omit<Classroom, 'id'>) };
+      } catch {
+        return null;
+      }
+    })
+  );
+  return results.filter((c): c is Classroom => c !== null);
+}
+
+export function subscribeLessonsForClassroom(
+  classroomId: string,
+  onData: (lessons: TeacherLesson[]) => void
+): Unsubscribe {
+  const path = 'lessons';
+  const q = query(collection(db, path), where('classroomId', '==', classroomId), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<TeacherLesson, 'id'>) }))
+        .filter((l) => l.published || l.isLiveBoard)
+        .sort((a, b) => {
+          if (a.isLiveBoard !== b.isLiveBoard) return a.isLiveBoard ? -1 : 1;
+          return (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0);
+        });
+      onData(items);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function joinClassroomByCode(
+  studentProfile: UserProfile,
+  rawCode: string,
+  stats: { masteredCount: number; weakChapters: string[] }
+): Promise<Classroom> {
+  const normalizedCode = rawCode.trim().toUpperCase().replace(/\s+/g, '');
+  if (normalizedCode.length < 4) {
+    throw new Error('Enter a valid Class Join Code (e.g., PHY-11A).');
+  }
+
+  let classroom: Classroom | null = null;
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'classrooms'), where('joinCode', '==', normalizedCode), limit(1))
+    );
+    if (!snap.empty) {
+      const d = snap.docs[0];
+      classroom = { id: d.id, ...(d.data() as Omit<Classroom, 'id'>) };
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'classrooms');
+  }
+
+  if (!classroom) {
+    throw new Error(`No classroom found with join code "${normalizedCode}".`);
+  }
+
+  const memberId = `${classroom.id}_${studentProfile.ownerId}`;
+  const memberRef = doc(db, 'classroomMembers', memberId);
+  const safeWeak = stats.weakChapters
+    .map((w) => w.trim().slice(0, 140))
+    .filter(Boolean)
+    .slice(0, 15);
+
+  try {
+    await setDoc(memberRef, {
+      classroomId: classroom.id,
+      teacherId: classroom.teacherId,
+      studentId: studentProfile.ownerId,
+      studentName: studentProfile.displayName.trim().slice(0, 80) || 'Student',
+      studentInitials: studentProfile.initials || computeInitials(studentProfile.displayName),
+      classLevel: studentProfile.classLevel || '11',
+      xp: Math.min(1000000, Math.max(0, Math.round(studentProfile.xp))),
+      streakDays: Math.min(3650, Math.max(0, Math.round(studentProfile.streakDays))),
+      masteredCount: Math.min(500, Math.max(0, Math.round(stats.masteredCount))),
+      weakChapters: safeWeak,
+      joinedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return classroom;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `classroomMembers/${memberId}`);
+  }
+}
+
+export async function leaveClassroom(
+  classroomId: string,
+  studentUid: string
+): Promise<void> {
+  const memberId = `${classroomId}_${studentUid}`;
+  const path = `classroomMembers/${memberId}`;
+  try {
+    await deleteDoc(doc(db, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function syncStudentClassroomMetrics(
+  profile: UserProfile,
+  memberships: ClassroomMember[],
+  masteredCount: number,
+  weakChapters: string[]
+): Promise<void> {
+  if (memberships.length === 0) return;
+  const safeWeak = weakChapters
+    .map((w) => w.trim().slice(0, 140))
+    .filter(Boolean)
+    .slice(0, 15);
+  const safeMastered = Math.min(500, Math.max(0, Math.round(masteredCount)));
+  const safeXp = Math.min(1000000, Math.max(0, Math.round(profile.xp)));
+  const safeStreak = Math.min(3650, Math.max(0, Math.round(profile.streakDays)));
+
+  const staleMembers = memberships.filter(
+    (m) =>
+      m.xp !== safeXp ||
+      m.streakDays !== safeStreak ||
+      m.masteredCount !== safeMastered ||
+      m.studentName !== profile.displayName ||
+      JSON.stringify(m.weakChapters || []) !== JSON.stringify(safeWeak)
+  );
+
+  if (staleMembers.length === 0) return;
+
+  try {
+    const batch = writeBatch(db);
+    for (const m of staleMembers) {
+      batch.update(doc(db, 'classroomMembers', m.id), {
+        studentName: profile.displayName.trim().slice(0, 80) || 'Student',
+        studentInitials: profile.initials || computeInitials(profile.displayName),
+        classLevel: profile.classLevel || '11',
+        xp: safeXp,
+        streakDays: safeStreak,
+        masteredCount: safeMastered,
+        weakChapters: safeWeak,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch {
+    // Non-fatal background sync
+  }
+}
+
+// --- Curated Study Sources & Textbook Vault ---
+
+export function subscribeStudyResources(
+  onData: (resources: StudyResource[]) => void
+): Unsubscribe {
+  const path = 'studyResources';
+  const q = query(collection(db, path), limit(80));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<StudyResource, 'id'>) }))
+        .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
+      onData(items);
+    },
+    () => {
+      // Fallback to seeded official resources if listener fails
+      onData([]);
+    }
+  );
+}
+
+export async function createStudyResource(
+  uid: string,
+  input: {
+    title: string;
+    provider: string;
+    category: StudyResourceCategory;
+    classRange: string;
+    boardTag: StudyResourceBoardTag;
+    subject: string;
+    resourceUrl: string;
+    description: string;
+    isOfficial?: boolean;
+  }
+): Promise<StudyResource> {
+  const trimmedUrl = input.resourceUrl.trim().slice(0, 500);
+  if (!trimmedUrl.startsWith('https://')) {
+    throw new Error('Resource URL must start strictly with https:// for security.');
+  }
+
+  const ref = doc(collection(db, 'studyResources'));
+  const payload = {
+    title: input.title.trim().slice(0, 160) || 'Study Resource',
+    provider: input.provider.trim().slice(0, 100) || 'Educator Portal',
+    category: input.category,
+    classRange: input.classRange.trim().slice(0, 20) || '1-12',
+    boardTag: input.boardTag,
+    subject: input.subject.trim().slice(0, 60) || 'All Subjects',
+    resourceUrl: trimmedUrl,
+    description: input.description.trim().slice(0, 500),
+    isOfficial: Boolean(input.isOfficial),
+    createdByUid: uid,
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(ref, payload);
+    return {
+      id: ref.id,
+      ...payload,
+      createdAt: undefined,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `studyResources/${ref.id}`);
+  }
+}
+
+export async function deleteStudyResource(resourceId: string): Promise<void> {
+  const path = `studyResources/${resourceId}`;
   try {
     await deleteDoc(doc(db, path));
   } catch (error) {

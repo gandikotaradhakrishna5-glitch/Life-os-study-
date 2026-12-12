@@ -8,12 +8,15 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text unique not null,
   full_name text,
-  role text check (role in ('student', 'admin')) default 'student',
+  class_level text default '11',
+  state_name text default 'Telangana',
+  role text check (role in ('student', 'teacher', 'admin')) default 'student',
   plan text check (plan in ('free', 'plus', 'pro')) default 'free',
   xp integer default 0,
   streak_days integer default 1,
   active_subject text default 'Maths 1A',
   is_studying boolean default false,
+  last_study_date date,
   created_at timestamptz default now()
 );
 
@@ -127,6 +130,8 @@ create table if not exists public.notes (
   subject text,
   content text not null,
   is_formula boolean default false,
+  is_mistake boolean default false,
+  is_resolved boolean default false,
   updated_at timestamptz default now()
 );
 
@@ -184,12 +189,20 @@ create table if not exists public.payments (
   id uuid primary key default gen_random_uuid(),
   user_id uuid references public.profiles(id) on delete set null,
   plan_purchased text check (plan_purchased in ('plus', 'pro')) not null,
+  billing_cycle text check (billing_cycle in ('monthly', 'annual', 'exam_pass')) default 'monthly',
   amount_inr integer not null,
+  promo_code text default '',
+  payment_method text default 'upi',
   gateway_order_id text unique not null,
   gateway_payment_id text,
   status text check (status in ('created', 'pending', 'paid', 'failed')) default 'created',
   created_at timestamptz default now()
 );
+
+alter table public.payments
+  add column if not exists billing_cycle text default 'monthly',
+  add column if not exists promo_code text default '',
+  add column if not exists payment_method text default 'upi';
 
 create table if not exists public.monetization_config (
   id integer primary key default 1 check (id = 1),
@@ -202,7 +215,145 @@ insert into public.monetization_config (id, free_tier_ads_enabled)
 values (1, true)
 on conflict (id) do nothing;
 
--- 9. Enable Row-Level Security (RLS)
+create table if not exists public.app_settings (
+  id integer primary key default 1 check (id = 1),
+  upi_id text not null default 'gandikotaradhakrishna5@okaxis',
+  upi_merchant_name text not null default 'LIFE OS',
+  updated_by uuid references public.profiles(id) on delete set null,
+  updated_at timestamptz default now()
+);
+
+insert into public.app_settings (id, upi_id, upi_merchant_name)
+values (1, 'gandikotaradhakrishna5@okaxis', 'LIFE OS')
+on conflict (id) do nothing;
+
+-- ==========================================
+-- 9. LIFE OS AUTOMATED XP & STREAK ENGINE
+-- ==========================================
+
+-- Ensure required columns exist when upgrading an existing database
+alter table public.profiles
+  add column if not exists last_study_date date,
+  add column if not exists class_level text default '11',
+  add column if not exists state_name text default 'Telangana';
+
+alter table public.notes
+  add column if not exists is_mistake boolean default false,
+  add column if not exists is_resolved boolean default false;
+
+-- Reusable Helper Function to Award XP & Maintain Daily Streak (IST)
+create or replace function public.award_student_xp(p_user_id uuid, p_xp_amount integer)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_last_date date;
+  v_today date := (now() at time zone 'Asia/Kolkata')::date;
+begin
+  if p_user_id is null or p_xp_amount <= 0 then
+    return;
+  end if;
+
+  select last_study_date into v_last_date
+  from public.profiles
+  where id = p_user_id;
+
+  update public.profiles
+  set
+    xp = coalesce(xp, 0) + p_xp_amount,
+    streak_days = case
+      when v_last_date = v_today then coalesce(streak_days, 1)
+      when v_last_date = v_today - interval '1 day' then coalesce(streak_days, 0) + 1
+      else 1
+    end,
+    last_study_date = v_today
+  where id = p_user_id;
+end;
+$$;
+
+-- Trigger on Timetable Tasks (+10 XP when marked completed)
+create or replace function public.trg_task_completed_xp()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.completed = true and (old is null or old.completed = false) then
+    perform public.award_student_xp(new.user_id, 10);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_task_completed_xp on public.tasks;
+create trigger on_task_completed_xp
+after insert or update of completed on public.tasks
+for each row execute function public.trg_task_completed_xp();
+
+-- Trigger on JEE / NEET / IIT Foundation Chapter Mastery (+15 XP)
+create or replace function public.trg_jee_chapter_mastered_xp()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.status = 'mastered' and (old is null or old.status <> 'mastered') then
+    perform public.award_student_xp(new.user_id, 15);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_jee_chapter_mastered_xp on public.user_chapter_progress;
+create trigger on_jee_chapter_mastered_xp
+after insert or update of status on public.user_chapter_progress
+for each row execute function public.trg_jee_chapter_mastered_xp();
+
+-- Trigger on Board / State Syllabus Chapter Mastery (+15 XP)
+create or replace function public.trg_board_chapter_mastered_xp()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.status = 'mastered' and (old is null or old.status <> 'mastered') then
+    perform public.award_student_xp(new.user_id, 15);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_board_chapter_mastered_xp on public.user_board_progress;
+create trigger on_board_chapter_mastered_xp
+after insert or update of status on public.user_board_progress
+for each row execute function public.trg_board_chapter_mastered_xp();
+
+-- Trigger on Mistake Vault Resolution (+10 XP when a mistake is resolved)
+create or replace function public.trg_mistake_resolved_xp()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.is_mistake = true and new.is_resolved = true and (old is null or old.is_resolved = false) then
+    perform public.award_student_xp(new.user_id, 10);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_mistake_resolved_xp on public.notes;
+create trigger on_mistake_resolved_xp
+after insert or update of is_resolved on public.notes
+for each row execute function public.trg_mistake_resolved_xp();
+
+-- 10. Enable Row-Level Security (RLS)
 alter table public.profiles enable row level security;
 alter table public.tasks enable row level security;
 alter table public.notes enable row level security;
@@ -213,8 +364,9 @@ alter table public.user_board_progress enable row level security;
 alter table public.previous_questions enable row level security;
 alter table public.payments enable row level security;
 alter table public.monetization_config enable row level security;
+alter table public.app_settings enable row level security;
 
--- 10. Row-Level Security Policies
+-- 11. Row-Level Security Policies
 -- Profiles: users read/update own profile; admins read/manage all profiles
 drop policy if exists "Users read own profile" on public.profiles;
 create policy "Users read own profile" on public.profiles
@@ -279,19 +431,77 @@ create policy "Users manage own board progress" on public.user_board_progress
   for all using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
--- Payments: students read & insert own; admins read & update all
+-- Payments: students read & insert own (status='pending'); admins read & update all
 drop policy if exists "Users view own payments" on public.payments;
 create policy "Users view own payments" on public.payments
   for select using (auth.uid() = user_id or public.is_admin());
 
 drop policy if exists "Users create own payments" on public.payments;
 create policy "Users create own payments" on public.payments
-  for insert with check (auth.uid() = user_id);
+  for insert with check (auth.uid() = user_id and status = 'pending');
 
 drop policy if exists "Admins update payments" on public.payments;
 create policy "Admins update payments" on public.payments
   for update using (public.is_admin())
   with check (public.is_admin());
+
+-- App Payment Settings (UPI ID): signed-in read, admin write
+drop policy if exists "Signed in users read app settings" on public.app_settings;
+create policy "Signed in users read app settings" on public.app_settings
+  for select using (auth.uid() is not null);
+
+drop policy if exists "Admins manage app settings" on public.app_settings;
+create policy "Admins manage app settings" on public.app_settings
+  for all using (public.is_admin())
+  with check (public.is_admin());
+
+-- Atomic Admin Payment Approval & Rejection Helpers
+create or replace function public.approve_upi_payment(p_payment_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_payment public.payments%rowtype;
+begin
+  if not public.is_admin() then
+    raise exception 'Only administrators can approve payments.';
+  end if;
+
+  select * into v_payment from public.payments where id = p_payment_id;
+  if not found then
+    raise exception 'Payment record not found.';
+  end if;
+
+  update public.payments
+  set status = 'paid'
+  where id = p_payment_id;
+
+  if v_payment.user_id is not null then
+    update public.profiles
+    set plan = v_payment.plan_purchased
+    where id = v_payment.user_id;
+  end if;
+end;
+$$;
+
+create or replace function public.reject_upi_payment(p_payment_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Only administrators can reject payments.';
+  end if;
+
+  update public.payments
+  set status = 'failed'
+  where id = p_payment_id;
+end;
+$$;
 
 -- Global Monetization Config: signed-in read, admin write
 drop policy if exists "Signed in users read monetization config" on public.monetization_config;
@@ -303,7 +513,7 @@ create policy "Admins update monetization config" on public.monetization_config
   for all using (public.is_admin())
   with check (public.is_admin());
 
--- 11. Seed Data (Idempotent — runs cleanly once on empty tables)
+-- 12. Seed Data (Idempotent — runs cleanly once on empty tables)
 do $$
 begin
   if not exists (select 1 from public.jee_chapters) then
@@ -372,3 +582,61 @@ begin
     ('JEE', '11', 'Physics', 'Rotational Motion & Moment of Inertia', 'JEE Main 2025', '+4/-1 MCQ', 'A uniform solid cylinder of mass M and radius R rolls without slipping down an inclined plane of angle θ. Find its linear acceleration.', 'Using a = g·sinθ / (1 + I/MR²) and I = ½MR² for a solid cylinder, linear acceleration a = (2/3)g·sinθ.');
   end if;
 end $$;
+
+-- ==========================================
+-- 13. LIFE OS: CURATED STUDY SOURCES & TEXTBOOK VAULT
+-- ==========================================
+
+create table if not exists public.study_resources (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  provider text not null,
+  category text not null check (category in ('Textbook', 'PYQ & Model Papers', 'Video Lectures', 'Interactive Labs', 'Competitive Prep')),
+  class_range text not null,
+  board_tag text default 'ALL',
+  subject text default 'All Subjects',
+  resource_url text not null,
+  description text,
+  is_official boolean default true,
+  created_at timestamptz default now()
+);
+
+alter table public.study_resources enable row level security;
+
+drop policy if exists "Anyone can read study resources" on public.study_resources;
+create policy "Anyone can read study resources" on public.study_resources
+  for select using (true);
+
+drop policy if exists "Admins and teachers manage study resources" on public.study_resources;
+create policy "Admins and teachers manage study resources" on public.study_resources
+  for all using (
+    exists (
+      select 1 from public.profiles
+      where id = auth.uid() and role in ('admin', 'teacher')
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles
+      where id = auth.uid() and role in ('admin', 'teacher')
+    )
+  );
+
+do $$
+begin
+  if not exists (select 1 from public.study_resources) then
+    insert into public.study_resources (title, provider, category, class_range, board_tag, subject, resource_url, description, is_official) values
+    ('NCERT Official E-Textbooks (Class 1–12 PDF)', 'NCERT Govt of India', 'Textbook', '1-12', 'ALL', 'All Subjects', 'https://ncert.nic.in/textbook.php', 'Free chapter-wise official NCERT textbooks for Maths, Physics, Chemistry, Biology & English.', true),
+    ('Telangana SCERT E-Textbooks (Class 1–10 & Inter)', 'TG SCERT', 'Textbook', '1-12', 'TG_STATE', 'All Subjects', 'https://scert.telangana.gov.in/e-Textbooks.htm', 'Official Telangana State Board textbooks in English, Telugu & Urdu mediums.', true),
+    ('Andhra Pradesh SCERT Textbooks & Question Banks', 'AP SCERT', 'Textbook', '1-12', 'AP_STATE', 'All Subjects', 'https://cse.ap.gov.in/', 'Official AP State Board textbooks, blueprints, and model papers.', true),
+    ('DIKSHA National Digital Infrastructure (QR Lessons)', 'Ministry of Education', 'Video Lectures', '1-12', 'ALL', 'All Subjects', 'https://diksha.gov.in/', 'State-wise & CBSE QR-linked video explanations, worksheets, and interactive quizzes.', true),
+    ('NTA Abhyas & Official JEE/NEET Mock Portal', 'National Testing Agency', 'Competitive Prep', '11-12', 'JEE_NEET', 'MPC & BiPC', 'https://www.nta.ac.in/Downloads', 'Official NTA previous year question papers and CBT mock test practice.', true),
+    ('TSBIE IPE Model Question Papers & Blueprints', 'TSBIE Telangana', 'PYQ & Model Papers', '11-12', 'TG_STATE', 'MPC / BiPC / Commerce', 'https://tsbie.cgg.gov.in/', 'Official 1st & 2nd Year Intermediate Public Exam model papers and weightage.', true),
+    ('CBSE Academic Sample Question Papers & Marking Scheme', 'CBSE Academic', 'PYQ & Model Papers', '9-12', 'CBSE', 'All Subjects', 'https://cbseacademic.nic.in/SQP_CLASSXII_2024-25.html', 'Official CBSE sample papers with step-by-step marking schemes.', true),
+    ('Khan Academy India (Class 1–12 Maths & Science)', 'Khan Academy', 'Video Lectures', '1-12', 'ALL', 'Maths & Science', 'https://www.khanacademy.org/', 'Free mastery-based practice exercises and crystal-clear concept videos.', true),
+    ('PhET Interactive Science & Maths Simulations', 'University of Colorado', 'Interactive Labs', '6-12', 'ALL', 'Physics, Chemistry & Maths', 'https://phet.colorado.edu/', 'Hands-on visual simulations for circuits, optics, waves, chemical reactions, and graphs.', true),
+    ('OLabs (Online Labs for Class 9–12 Practicals)', 'MeitY Govt of India', 'Interactive Labs', '9-12', 'ALL', 'Physics, Chemistry & Biology', 'https://www.olabs.edu.in/', 'Virtual lab experiments, viva voce questions, and procedure simulators for board practicals.', true),
+    ('MIT OpenCourseWare — Highlights for High School', 'MIT OCW', 'Competitive Prep', '11-12', 'JEE_NEET', 'Physics & Calculus', 'https://ocw.mit.edu/high-school/', 'Deep conceptual lectures and problem-solving for JEE Advanced aspirants.', true);
+  end if;
+end $$;
+

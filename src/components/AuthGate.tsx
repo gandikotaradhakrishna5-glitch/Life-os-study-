@@ -556,7 +556,7 @@ export function AuthGate() {
                 Simple Student Pricing
               </p>
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                Start free, upgrade only if you need ad-free mocks or unlimited AI
+                Start free, upgrade via UPI only when you want Plus or Pro tools
               </h2>
             </div>
 
@@ -585,7 +585,7 @@ export function AuthGate() {
                     : 'text-[var(--text-muted)]'
                 }`}
               >
-                Annual (Save 35%)
+                Yearly Overview
               </button>
             </div>
           </div>
@@ -594,20 +594,20 @@ export function AuthGate() {
             <div className="bento-card p-6 flex flex-col justify-between gap-6">
               <div className="space-y-4">
                 <div>
-                  <h3 className="text-lg font-extrabold">Free Scholar</h3>
-                  <p className="font-mono-num text-2xl font-extrabold mt-2">₹0 / month</p>
+                  <h3 className="text-lg font-extrabold">Free</h3>
+                  <p className="font-mono-num text-2xl font-extrabold mt-2">₹0</p>
                   <p className="text-xs text-[var(--text-muted)] mt-1">
-                    Full syllabus tracker, notes vault, focus timer, and PYQ archive.
+                    Core Class 1–12 syllabus tracker, daily timetable, basic notes &amp; leaderboard.
                   </p>
                 </div>
                 <ul className="space-y-2.5 text-xs text-[var(--text-main)]">
                   <li className="flex items-start gap-2">
                     <Check className="w-4 h-4 text-[#7C5CFA] shrink-0 mt-0.5" />
-                    <span>Class 11 &amp; 12 JEE PCM + TG/AP IPE syllabus</span>
+                    <span>Core Class 1–12 JEE &amp; Board syllabus tracker</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-4 h-4 text-[#7C5CFA] shrink-0 mt-0.5" />
-                    <span>Deep focus timer, timetable &amp; wellness logs</span>
+                    <span>Daily timetable, basic notes &amp; leaderboard</span>
                   </li>
                 </ul>
               </div>
@@ -624,24 +624,22 @@ export function AuthGate() {
             <div className="bento-card p-6 ring-2 ring-[#7C5CFA] flex flex-col justify-between gap-6">
               <div className="space-y-4">
                 <div>
-                  <h3 className="text-lg font-extrabold">Plus Scholar</h3>
+                  <h3 className="text-lg font-extrabold">Plus</h3>
                   <p className="font-mono-num text-2xl font-extrabold mt-2">
-                    {billingCycle === 'annual' ? '₹1,162 / year' : '₹149 / month'}
+                    {billingCycle === 'annual' ? '₹49 / month' : '₹49 / month'}
                   </p>
                   <p className="text-xs text-[var(--text-muted)] mt-1">
-                    {billingCycle === 'annual'
-                      ? 'Equivalent to ₹97/mo billed annually.'
-                      : 'Distraction-free daily prep with cached JEE mock sprints.'}
+                    Unlimited AI Study Co-Pilot, IPE Gunshot Questions, Mistake Vault &amp; AI Retest.
                   </p>
                 </div>
                 <ul className="space-y-2.5 text-xs text-[var(--text-main)]">
                   <li className="flex items-start gap-2">
                     <Check className="w-4 h-4 text-[#7C5CFA] shrink-0 mt-0.5" />
-                    <span>All ad banners removed across the workspace</span>
+                    <span>Unlimited AI Study Co-Pilot &amp; IPE Gunshot Questions</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-4 h-4 text-[#7C5CFA] shrink-0 mt-0.5" />
-                    <span>Daily +4/-1 JEE mock tests &amp; 1-Day Exam Rescue</span>
+                    <span>Mistake Vault &amp; AI Retest drills</span>
                   </li>
                 </ul>
               </div>
@@ -658,24 +656,22 @@ export function AuthGate() {
             <div className="bento-card p-6 flex flex-col justify-between gap-6">
               <div className="space-y-4">
                 <div>
-                  <h3 className="text-lg font-extrabold">Pro Scholar</h3>
+                  <h3 className="text-lg font-extrabold">Pro</h3>
                   <p className="font-mono-num text-2xl font-extrabold mt-2">
-                    {billingCycle === 'annual' ? '₹2,332 / year' : '₹299 / month'}
+                    {billingCycle === 'annual' ? '₹99 / month' : '₹99 / month'}
                   </p>
                   <p className="text-xs text-[var(--text-muted)] mt-1">
-                    {billingCycle === 'annual'
-                      ? 'Equivalent to ₹194/mo billed annually.'
-                      : 'Unlimited AI Co-Pilot derivations and full GPA analytics.'}
+                    Everything in Plus + 1-Day Exam Rescue Mode, Full PYQ Vault &amp; priority AI mocks.
                   </p>
                 </div>
                 <ul className="space-y-2.5 text-xs text-[var(--text-main)]">
                   <li className="flex items-start gap-2">
                     <Check className="w-4 h-4 text-[#7C5CFA] shrink-0 mt-0.5" />
-                    <span>Unlimited AI Study Co-Pilot quizzes &amp; proofs</span>
+                    <span>1-Day Exam Rescue Mode &amp; Full PYQ Vault solutions</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-4 h-4 text-[#7C5CFA] shrink-0 mt-0.5" />
-                    <span>Full semester GPA tracker &amp; classmate leaderboard</span>
+                    <span>Priority AI mocks &amp; complete transcript analytics</span>
                   </li>
                 </ul>
               </div>

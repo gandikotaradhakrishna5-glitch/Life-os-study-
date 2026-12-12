@@ -1,11 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  Clock,
   Compass,
   Copy,
+  Crown,
   LogOut,
   Moon,
   Plus,
+  Presentation,
   Save,
   ShieldCheck,
   Sparkles,
@@ -13,20 +16,37 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { ThemeId, UserProfile } from '../types';
+import type {
+  ClassLevel,
+  PaidPlanTier,
+  PaymentRecord,
+  ThemeId,
+  UserProfile,
+} from '../types';
+
+const CLASS_LEVELS: ClassLevel[] = [
+  '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12',
+];
 
 interface ProfileModalProps {
   open: boolean;
   onClose: () => void;
   profile: UserProfile;
   userEmail: string | null;
+  userPayments: PaymentRecord[];
   theme: ThemeId;
+  teacherPreview?: boolean;
+  onToggleTeacherPreview?: () => void;
+  onSwitchWorkspaceRole?: (nextRole: 'student' | 'teacher') => Promise<void>;
   onSwitchTheme: (nextTheme: ThemeId) => Promise<void>;
   onOpenWelcomeTour: () => void;
+  onOpenUpgrade: (tier?: PaidPlanTier, featureLabel?: string) => void;
   onOpenAdmin?: () => void;
   onSaveProfile: (updates: {
     displayName: string;
     examTarget: string;
+    classLevel: ClassLevel;
+    stateName: string;
     dailyFocusGoalMinutes: number;
     dailyWaterGoal: number;
     subjects: string[];
@@ -39,15 +59,22 @@ export function ProfileModal({
   onClose,
   profile,
   userEmail,
+  userPayments,
   theme,
+  teacherPreview = false,
+  onToggleTeacherPreview,
+  onSwitchWorkspaceRole,
   onSwitchTheme,
   onOpenWelcomeTour,
+  onOpenUpgrade,
   onOpenAdmin,
   onSaveProfile,
   onSignOut,
 }: ProfileModalProps) {
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [examTarget, setExamTarget] = useState(profile.examTarget);
+  const [classLevel, setClassLevel] = useState<ClassLevel>(profile.classLevel || '11');
+  const [stateName, setStateName] = useState(profile.stateName || 'Telangana');
   const [focusGoalHours, setFocusGoalHours] = useState(
     String(Number((profile.dailyFocusGoalMinutes / 60).toFixed(1)))
   );
@@ -57,10 +84,17 @@ export function ProfileModal({
   const [saving, setSaving] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
 
+  const pendingPayment = useMemo(
+    () => userPayments.find((p) => p.status === 'pending') ?? null,
+    [userPayments]
+  );
+
   useEffect(() => {
     if (open) {
       setDisplayName(profile.displayName);
       setExamTarget(profile.examTarget);
+      setClassLevel(profile.classLevel || '11');
+      setStateName(profile.stateName || 'Telangana');
       setFocusGoalHours(String(Number((profile.dailyFocusGoalMinutes / 60).toFixed(1))));
       setWaterGoal(String(profile.dailyWaterGoal));
       setSubjects(profile.subjects);
@@ -96,6 +130,8 @@ export function ProfileModal({
       await onSaveProfile({
         displayName,
         examTarget,
+        classLevel,
+        stateName: stateName.trim() || 'Telangana',
         dailyFocusGoalMinutes: Math.round(parsedHours * 60),
         dailyWaterGoal: Math.max(1, Math.min(20, Number(waterGoal) || 8)),
         subjects,
@@ -105,6 +141,8 @@ export function ProfileModal({
       setSaving(false);
     }
   };
+
+  const currentPlan = profile.plan || 'free';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -124,7 +162,9 @@ export function ProfileModal({
               <p className="text-xs text-[var(--text-muted)]">
                 {userEmail ? `${userEmail} · ` : ''}
                 <span className="capitalize">{profile.role || 'student'}</span> ·{' '}
-                <span className="capitalize">{profile.plan || 'free'} plan</span>
+                <span className="capitalize font-semibold text-[var(--accent-text)]">
+                  {currentPlan} plan
+                </span>
               </p>
             </div>
           </div>
@@ -136,6 +176,51 @@ export function ProfileModal({
           >
             <X className="w-5 h-5" />
           </button>
+        </div>
+
+        {/* Subscription Plan & Pending Verification Status */}
+        <div className="bento-pastel-lavender rounded-2xl p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Subscription Tier
+              </p>
+              <p className="text-sm font-extrabold text-[var(--text-main)] capitalize flex items-center gap-1.5 mt-0.5">
+                <Crown className="w-4 h-4 text-[#7C5CFA]" />
+                {currentPlan === 'pro'
+                  ? 'Pro Scholar (₹99/mo)'
+                  : currentPlan === 'plus'
+                    ? 'Plus Scholar (₹49/mo)'
+                    : 'Free Plan (₹0)'}
+              </p>
+            </div>
+
+            {currentPlan !== 'pro' && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenUpgrade(currentPlan === 'plus' ? 'pro' : 'plus');
+                }}
+                className="aura-violet-banner text-white px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-95 transition"
+              >
+                <Crown className="w-3.5 h-3.5" />
+                {currentPlan === 'plus' ? 'Upgrade to Pro' : 'Upgrade to Plus / Pro'}
+              </button>
+            )}
+          </div>
+
+          {pendingPayment && (
+            <div className="px-3 py-2 rounded-xl bg-[#FEF7E0] dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-xs font-bold flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                Pending Admin Verification (Usually under 30 mins)
+              </span>
+              <span className="font-mono-num text-[11px] uppercase shrink-0">
+                {pendingPayment.planPurchased} · UTR {pendingPayment.gatewayPaymentId}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Appearance + Welcome Tour + Optional Admin Bar */}
@@ -201,6 +286,66 @@ export function ProfileModal({
           </div>
         </div>
 
+        {/* Workspace Mode Switcher: Student OS vs Teacher Studio */}
+        <div className="subtle-surface rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Workspace Mode
+            </p>
+            <p className="text-xs font-semibold text-[var(--text-main)]">
+              {profile.role === 'admin'
+                ? 'Admin access preserved · preview Teacher Studio anytime'
+                : 'Switch between Student Study OS & Teacher Studio'}
+            </p>
+          </div>
+          {profile.role === 'admin' ? (
+            onToggleTeacherPreview && (
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleTeacherPreview();
+                  onClose();
+                }}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${
+                  teacherPreview
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-[#F3EEFF] dark:bg-violet-500/20 text-[#6344F5] dark:text-violet-300'
+                }`}
+              >
+                <Presentation className="w-3.5 h-3.5" />
+                {teacherPreview ? 'Exit Teacher Preview' : 'Open Teacher Studio'}
+              </button>
+            )
+          ) : (
+            onSwitchWorkspaceRole && (
+              <div className="inline-flex items-center p-1 rounded-full bg-[var(--bg-surface)] border border-[var(--border-glass)]">
+                <button
+                  type="button"
+                  onClick={() => void onSwitchWorkspaceRole('student')}
+                  className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
+                    profile.role !== 'teacher'
+                      ? 'bg-[#7C5CFA] text-white'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  Student OS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onSwitchWorkspaceRole('teacher')}
+                  className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
+                    profile.role === 'teacher'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  Teacher Studio
+                </button>
+              </div>
+            )
+          )}
+        </div>
+
         <div className="subtle-surface px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold text-[var(--text-muted)]">Account UID</p>
@@ -247,6 +392,38 @@ export function ProfileModal({
                 value={examTarget}
                 onChange={(e) => setExamTarget(e.target.value)}
                 placeholder="e.g., JEE & Board Prep"
+                className="life-input w-full px-3.5 py-2.5 rounded-xl text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1.5">
+                Class (1–12)
+              </label>
+              <select
+                value={classLevel}
+                onChange={(e) => setClassLevel(e.target.value as ClassLevel)}
+                className="life-input w-full px-3.5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer"
+              >
+                {CLASS_LEVELS.map((cls) => (
+                  <option key={cls} value={cls}>
+                    Class {cls}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1.5">
+                State / Board Region
+              </label>
+              <input
+                type="text"
+                maxLength={60}
+                value={stateName}
+                onChange={(e) => setStateName(e.target.value)}
+                placeholder="e.g., Telangana, Andhra Pradesh"
                 className="life-input w-full px-3.5 py-2.5 rounded-xl text-sm"
               />
             </div>

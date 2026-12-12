@@ -5,16 +5,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
 
 if ('serviceWorker' in navigator) {
-  if (import.meta.env.PROD) {
-    registerSW({ immediate: true });
-  } else {
-    navigator.serviceWorker
-      .getRegistrations()
-      .then((regs) => {
-        regs.forEach((reg) => void reg.unregister());
-      })
-      .catch(() => {});
-  }
+  registerSW({ immediate: true });
 }
 
 createRoot(document.getElementById('root')!).render(

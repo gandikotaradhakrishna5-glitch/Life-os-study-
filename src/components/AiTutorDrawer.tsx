@@ -1,22 +1,31 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Bot, RotateCcw, Send, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Bot, Crown, RotateCcw, Send, Sparkles, X } from 'lucide-react';
 import {
   buildClientTutorSystemInstruction,
   buildOfflineTutorReply,
   callAiProxy,
   getAiProxyUrl,
 } from '../services/aiProxy';
-import type { ActiveNoteContext, TutorMessage, UserProfile } from '../types';
+import {
+  getTodayIsoDate,
+  type ActiveNoteContext,
+  type PaidPlanTier,
+  type TutorMessage,
+  type UserProfile,
+} from '../types';
 
 interface AiTutorDrawerProps {
   open: boolean;
   onClose: () => void;
   profile: UserProfile;
+  onRequestUpgrade?: (tier: PaidPlanTier, featureLabel: string) => void;
   activeNoteContext: ActiveNoteContext | null;
   onClearNoteContext: () => void;
   queuedPrompt: string | null;
   onConsumeQueuedPrompt: () => void;
 }
+
+const FREE_DAILY_AI_LIMIT = 5;
 
 const WELCOME_MSG: TutorMessage = {
   id: 'welcome',
@@ -28,6 +37,7 @@ export function AiTutorDrawer({
   open,
   onClose,
   profile,
+  onRequestUpgrade,
   activeNoteContext,
   onClearNoteContext,
   queuedPrompt,
@@ -38,6 +48,30 @@ export function AiTutorDrawer({
   const [streaming, setStreaming] = useState(false);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  const hasUnlimitedAi =
+    profile.role === 'admin' || profile.plan === 'plus' || profile.plan === 'pro';
+  const todayKey = useMemo(
+    () => `lifeos_ai_quota_${profile.ownerId}_${getTodayIsoDate()}`,
+    [profile.ownerId]
+  );
+  const [usedToday, setUsedToday] = useState<number>(() => {
+    try {
+      return Number(window.localStorage.getItem(todayKey) || '0') || 0;
+    } catch {
+      return 0;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      setUsedToday(Number(window.localStorage.getItem(todayKey) || '0') || 0);
+    } catch {
+      setUsedToday(0);
+    }
+  }, [todayKey]);
+
+  const remainingFree = Math.max(0, FREE_DAILY_AI_LIMIT - usedToday);
 
   useEffect(() => {
     if (feedRef.current) {
@@ -56,6 +90,24 @@ export function AiTutorDrawer({
   const sendMessage = async (rawText: string) => {
     const trimmed = rawText.trim();
     if (!trimmed || streaming) return;
+
+    if (!hasUnlimitedAi && remainingFree <= 0) {
+      if (onRequestUpgrade) {
+        onClose();
+        onRequestUpgrade('plus', 'Unlimited AI Study Co-Pilot');
+      }
+      return;
+    }
+
+    if (!hasUnlimitedAi) {
+      const nextCount = usedToday + 1;
+      setUsedToday(nextCount);
+      try {
+        window.localStorage.setItem(todayKey, String(nextCount));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
 
     const userMsg: TutorMessage = {
       id: `u-${Date.now()}`,
@@ -252,7 +304,7 @@ export function AiTutorDrawer({
             <div>
               <h3 className="font-bold text-sm tracking-tight">LIFE OS AI Study Co-Pilot</h3>
               <p className="text-xs text-[var(--text-muted)]">
-                {profile.examTarget} · Concept &amp; Quiz Mode
+                {profile.examTarget} · {hasUnlimitedAi ? 'Unlimited' : `${remainingFree}/${FREE_DAILY_AI_LIMIT} free left today`}
               </p>
             </div>
           </div>
@@ -323,6 +375,25 @@ export function AiTutorDrawer({
 
         {/* Quick Prompts + Input */}
         <div className="space-y-2.5 pt-3 border-t border-[var(--border-glass)]">
+          {!hasUnlimitedAi && onRequestUpgrade && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bento-pastel-lavender text-[11px]">
+              <span className="font-semibold text-[var(--text-main)]">
+                Free tier: {remainingFree}/{FREE_DAILY_AI_LIMIT} prompts left today
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onRequestUpgrade('plus', 'Unlimited AI Study Co-Pilot');
+                }}
+                className="font-extrabold text-[#6344F5] dark:text-violet-300 inline-flex items-center gap-1 cursor-pointer hover:underline shrink-0"
+              >
+                <Crown className="w-3 h-3" />
+                Go Unlimited (₹49)
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
@@ -357,16 +428,20 @@ export function AiTutorDrawer({
               maxLength={4000}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask any concept, formula, or doubt..."
+              placeholder={
+                !hasUnlimitedAi && remainingFree <= 0
+                  ? 'Daily free limit reached — click Send to upgrade...'
+                  : 'Ask any concept, formula, or doubt...'
+              }
               className="life-input flex-1 px-3.5 py-2.5 rounded-xl text-sm"
             />
             <button
               type="submit"
-              disabled={streaming || !input.trim()}
+              disabled={streaming || (!input.trim() && (hasUnlimitedAi || remainingFree > 0))}
               className="glow-pill text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               <Send className="w-3.5 h-3.5" />
-              Send
+              {!hasUnlimitedAi && remainingFree <= 0 ? 'Unlock' : 'Send'}
             </button>
           </form>
         </div>

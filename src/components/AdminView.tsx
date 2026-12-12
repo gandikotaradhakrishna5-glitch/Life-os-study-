@@ -1,108 +1,81 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
-  Megaphone,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  QrCode,
   Receipt,
   RefreshCw,
+  Save,
   ShieldAlert,
   ShieldCheck,
   Users,
+  XCircle,
 } from 'lucide-react';
 import {
   computeRankFromXp,
+  DEFAULT_MERCHANT_NAME,
+  DEFAULT_UPI_ID,
   MAX_ADMINS_LIMIT,
   type AdminRecord,
   type PaymentRecord,
+  type PaymentSettings,
   type UserPlan,
   type UserProfile,
   type UserRole,
 } from '../types';
 import {
+  adminApprovePayment,
+  adminRejectPayment,
   adminUpdateUserRoleAndPlan,
   fetchAdminGovernanceData,
-  fetchAllPaymentRecords,
+  savePaymentSettings,
+  subscribeAllPaymentsForAdmin,
 } from '../services/lifeOsDb';
 
 interface AdminViewProps {
   currentUser: UserProfile;
-  freeTierAdsEnabled: boolean;
-  onToggleFreeTierAds: (nextEnabled: boolean) => Promise<void>;
-  onNotify: (msg: string) => void;
+  paymentSettings: PaymentSettings;
+  onNotify: (msg: string, isError?: boolean) => void;
 }
 
-type AdminTab = 'governance' | 'payments';
-
-const SAMPLE_PREVIEW_PAYMENTS: Array<PaymentRecord & { sampleDateLabel: string }> = [
-  {
-    id: 'sample-pay-1',
-    userId: 'sample-1',
-    studentName: 'Aarav Sharma',
-    planPurchased: 'pro',
-    billingCycle: 'annual',
-    amountInr: 2201,
-    promoCode: 'STUDENT20',
-    paymentMethod: 'upi',
-    gatewayOrderId: 'order_RZP_948120',
-    gatewayPaymentId: 'pay_RZP_948120A',
-    status: 'paid',
-    sampleDateLabel: '09 Dec 2026',
-    isSamplePreview: true,
-  },
-  {
-    id: 'sample-pay-2',
-    userId: 'sample-2',
-    studentName: 'Diya Reddy',
-    planPurchased: 'plus',
-    billingCycle: 'monthly',
-    amountInr: 176,
-    promoCode: '',
-    paymentMethod: 'upi',
-    gatewayOrderId: 'order_RZP_947905',
-    gatewayPaymentId: 'pay_RZP_947905B',
-    status: 'paid',
-    sampleDateLabel: '08 Dec 2026',
-    isSamplePreview: true,
-  },
-  {
-    id: 'sample-pay-3',
-    userId: 'sample-3',
-    studentName: 'Rohan Kulkarni',
-    planPurchased: 'pro',
-    billingCycle: 'monthly',
-    amountInr: 282,
-    promoCode: 'STUDENT20',
-    paymentMethod: 'card_netbanking',
-    gatewayOrderId: 'order_RZP_947511',
-    gatewayPaymentId: '',
-    status: 'created',
-    sampleDateLabel: '07 Dec 2026',
-    isSamplePreview: true,
-  },
-];
+type AdminTab = 'approvals' | 'governance';
+type PaymentStatusFilter = 'pending' | 'paid' | 'failed' | 'all';
 
 export function AdminView({
   currentUser,
-  freeTierAdsEnabled,
-  onToggleFreeTierAds,
+  paymentSettings,
   onNotify,
 }: AdminViewProps) {
-  const [adminTab, setAdminTab] = useState<AdminTab>('governance');
+  const [adminTab, setAdminTab] = useState<AdminTab>('approvals');
+  const [statusFilter, setStatusFilter] = useState<PaymentStatusFilter>('pending');
   const [admins, setAdmins] = useState<AdminRecord[]>([]);
   const [scholars, setScholars] = useState<UserProfile[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [usingSamplePayments, setUsingSamplePayments] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyUid, setBusyUid] = useState<string | null>(null);
-  const [togglingAds, setTogglingAds] = useState(false);
+  const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null);
+  const [copiedUtrId, setCopiedUtrId] = useState<string | null>(null);
 
-  const loadData = async () => {
+  // Configurable Receiver UPI ID form state
+  const [upiDraft, setUpiDraft] = useState(paymentSettings.upiId || DEFAULT_UPI_ID);
+  const [merchantDraft, setMerchantDraft] = useState(
+    paymentSettings.merchantName || DEFAULT_MERCHANT_NAME
+  );
+  const [savingUpi, setSavingUpi] = useState(false);
+
+  useEffect(() => {
+    setUpiDraft(paymentSettings.upiId || DEFAULT_UPI_ID);
+    setMerchantDraft(paymentSettings.merchantName || DEFAULT_MERCHANT_NAME);
+  }, [paymentSettings.upiId, paymentSettings.merchantName]);
+
+  const loadGovernance = async () => {
     setLoading(true);
     setError(null);
     try {
-      const [govRes, payRes] = await Promise.all([
-        fetchAdminGovernanceData(),
-        fetchAllPaymentRecords(),
-      ]);
+      const govRes = await fetchAdminGovernanceData();
       setAdmins(govRes.admins);
       setScholars(
         govRes.scholars.sort((a, b) => {
@@ -110,28 +83,105 @@ export function AdminView({
           return b.xp - a.xp;
         })
       );
-      if (payRes.length > 0) {
-        setPayments(payRes);
-        setUsingSamplePayments(false);
-      } else {
-        setPayments(SAMPLE_PREVIEW_PAYMENTS);
-        setUsingSamplePayments(true);
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load governance directory.');
-      setPayments(SAMPLE_PREVIEW_PAYMENTS);
-      setUsingSamplePayments(true);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadData();
+    void loadGovernance();
+    const unsub = subscribeAllPaymentsForAdmin((rows) => {
+      setPayments(rows);
+    });
+    return unsub;
   }, []);
+
+  const scholarByUid = useMemo(() => {
+    const map = new Map<string, UserProfile>();
+    for (const s of scholars) {
+      map.set(s.ownerId, s);
+    }
+    return map;
+  }, [scholars]);
+
+  const counts = useMemo(() => {
+    let pending = 0;
+    let paid = 0;
+    let failed = 0;
+    for (const p of payments) {
+      if (p.status === 'pending' || p.status === 'created') pending += 1;
+      else if (p.status === 'paid') paid += 1;
+      else if (p.status === 'failed') failed += 1;
+    }
+    return { pending, paid, failed, all: payments.length };
+  }, [payments]);
+
+  const filteredPayments = useMemo(() => {
+    if (statusFilter === 'all') return payments;
+    if (statusFilter === 'pending') {
+      return payments.filter((p) => p.status === 'pending' || p.status === 'created');
+    }
+    return payments.filter((p) => p.status === statusFilter);
+  }, [payments, statusFilter]);
+
+  const totalRevenueInr = useMemo(
+    () =>
+      payments
+        .filter((p) => p.status === 'paid')
+        .reduce((sum, p) => sum + p.amountInr, 0),
+    [payments]
+  );
 
   const adminCount = admins.length;
   const atAdminLimit = adminCount >= MAX_ADMINS_LIMIT;
+
+  const handleCopyUtr = async (paymentId: string, utr: string) => {
+    if (!utr) return;
+    try {
+      await navigator.clipboard?.writeText(utr);
+      setCopiedUtrId(paymentId);
+      window.setTimeout(() => setCopiedUtrId(null), 1800);
+    } catch {
+      // Clipboard blocked in sandboxed context
+    }
+  };
+
+  const handleApprove = async (payment: PaymentRecord) => {
+    setBusyPaymentId(payment.id);
+    setError(null);
+    try {
+      await adminApprovePayment(currentUser.ownerId, payment);
+      const label =
+        payment.billingCycle === 'exam_pass'
+          ? 'Exam Season Pass (Pro)'
+          : payment.planPurchased.toUpperCase();
+      onNotify(`Approved ${payment.studentName}'s ${label} plan!`);
+      await loadGovernance();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to approve payment.';
+      setError(msg);
+      onNotify(msg, true);
+    } finally {
+      setBusyPaymentId(null);
+    }
+  };
+
+  const handleReject = async (payment: PaymentRecord) => {
+    setBusyPaymentId(payment.id);
+    setError(null);
+    try {
+      await adminRejectPayment(currentUser.ownerId, payment);
+      onNotify(`Rejected UTR for ${payment.studentName}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to reject payment.';
+      setError(msg);
+      onNotify(msg, true);
+    } finally {
+      setBusyPaymentId(null);
+    }
+  };
 
   const handleRoleOrPlanChange = async (
     target: UserProfile,
@@ -143,44 +193,42 @@ export function AdminView({
     try {
       await adminUpdateUserRoleAndPlan(currentUser.ownerId, target, nextRole, nextPlan);
       onNotify(`Updated ${target.displayName} (${nextRole}, ${nextPlan})`);
-      await loadData();
+      await loadGovernance();
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to update scholar permissions.'
+        err instanceof Error ? err.message : 'Unable to update scholar permissions.'
       );
     } finally {
       setBusyUid(null);
     }
   };
 
-  const handleToggleAds = async () => {
-    if (togglingAds) return;
-    setTogglingAds(true);
+  const handleSaveUpiSettings = async (e: FormEvent) => {
+    e.preventDefault();
+    setSavingUpi(true);
     setError(null);
     try {
-      await onToggleFreeTierAds(!freeTierAdsEnabled);
+      await savePaymentSettings(currentUser.ownerId, {
+        upiId: upiDraft,
+        merchantName: merchantDraft,
+      });
+      onNotify('UPI receiver settings updated across Upgrade Modal');
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to update global monetization toggle.'
-      );
+      const msg = err instanceof Error ? err.message : 'Unable to save UPI settings.';
+      setError(msg);
+      onNotify(msg, true);
     } finally {
-      setTogglingAds(false);
+      setSavingUpi(false);
     }
   };
 
-  const totalRevenueInr = payments
-    .filter((p) => p.status === 'paid')
-    .reduce((sum, p) => sum + p.amountInr, 0);
-
   return (
     <section className="space-y-6">
-      {/* Governance Header & 3-Admin Security Lock */}
+      {/* Governance Header & Tab Bar */}
       <div className="bento-card p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-2xl glow-pill flex items-center justify-center text-white shrink-0">
+            <div className="w-10 h-10 rounded-2xl aura-violet-banner flex items-center justify-center text-white shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
@@ -188,18 +236,21 @@ export function AdminView({
                 Admin Command Center
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                3-administrator cap · Plan tiers, global ad controls &amp; live payment receipts
+                UPI Payment Approval Queue · Receiver UPI ID Config · 3-Admin Security Cap
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="bento-pastel-mint px-3.5 py-2 rounded-xl text-xs font-mono-num font-extrabold text-emerald-800 dark:text-emerald-200">
+              Verified Paid: ₹{totalRevenueInr.toLocaleString()}
+            </div>
             <div className="subtle-surface px-3.5 py-2 rounded-xl text-xs font-mono-num font-bold">
               Admins: {adminCount} / {MAX_ADMINS_LIMIT}
             </div>
             <button
               type="button"
-              onClick={() => void loadData()}
+              onClick={() => void loadGovernance()}
               disabled={loading}
               className="subtle-surface px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
@@ -209,8 +260,34 @@ export function AdminView({
           </div>
         </div>
 
-        {/* Sub-tab Selector: Governance & Scholars | Payment Records */}
+        {/* Sub-tab Selector: Pending Approvals | Governance, Scholars & UPI Settings */}
         <div role="tablist" aria-label="Admin sections" className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={adminTab === 'approvals'}
+            onClick={() => setAdminTab('approvals')}
+            className={`px-4 py-2 rounded-full text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 ${
+              adminTab === 'approvals'
+                ? 'bg-[#7C5CFA] text-white shadow-[0_6px_14px_-4px_rgba(124,92,250,0.45)]'
+                : 'subtle-surface text-[var(--text-muted)] hover:text-[var(--text-main)]'
+            }`}
+          >
+            <Receipt className="w-3.5 h-3.5" />
+            Pending Approvals
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-mono-num font-extrabold ${
+                adminTab === 'approvals'
+                  ? 'bg-white/20 text-white'
+                  : counts.pending > 0
+                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+              }`}
+            >
+              {counts.pending}
+            </span>
+          </button>
+
           <button
             type="button"
             role="tab"
@@ -223,22 +300,7 @@ export function AdminView({
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            Governance &amp; Scholars
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={adminTab === 'payments'}
-            onClick={() => setAdminTab('payments')}
-            className={`px-4 py-2 rounded-full text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 ${
-              adminTab === 'payments'
-                ? 'bg-[#7C5CFA] text-white shadow-[0_6px_14px_-4px_rgba(124,92,250,0.45)]'
-                : 'subtle-surface text-[var(--text-muted)] hover:text-[var(--text-main)]'
-            }`}
-          >
-            <Receipt className="w-3.5 h-3.5" />
-            Payment Records ({payments.length})
+            Scholars &amp; UPI Settings ({scholars.length})
           </button>
         </div>
       </div>
@@ -250,146 +312,258 @@ export function AdminView({
         </div>
       )}
 
-      {/* Global Monetization / Free-Tier Ads Toggle Card */}
-      <div className="bento-card p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-10 h-10 rounded-2xl bento-pastel-lavender text-[#6344F5] dark:text-violet-300 flex items-center justify-center shrink-0">
-            <Megaphone className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="font-bold text-base">Monetization / Free-Tier Ads</h3>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              {freeTierAdsEnabled
-                ? 'Active for Free Scholar tier · Automatically hidden for Plus, Pro, and Admin accounts.'
-                : 'Globally paused · All ad banners are hidden across the entire app.'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 shrink-0">
-          <span
-            className={`px-3 py-1 rounded-full text-[11px] font-bold ${
-              freeTierAdsEnabled
-                ? 'bg-[#E8F8EE] dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                : 'subtle-surface text-[var(--text-muted)]'
-            }`}
-          >
-            {freeTierAdsEnabled ? 'Ads On (Free Tier)' : 'Ads Off Globally'}
-          </span>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={freeTierAdsEnabled}
-            aria-label="Toggle global Free-Tier ads"
-            disabled={togglingAds}
-            onClick={() => void handleToggleAds()}
-            className={`relative w-12 h-7 rounded-full transition-colors cursor-pointer disabled:opacity-60 ${
-              freeTierAdsEnabled
-                ? 'bg-[#7C5CFA]'
-                : 'bg-zinc-300 dark:bg-slate-700'
-            }`}
-          >
-            <span
-              className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
-                freeTierAdsEnabled ? 'translate-x-5' : 'translate-x-0'
-              }`}
-            />
-          </button>
-        </div>
-      </div>
-
-      {adminTab === 'payments' ? (
-        /* LIVE PAYMENT RECORDS TAB */
+      {adminTab === 'approvals' ? (
+        /* TAB 1: PAYMENT APPROVAL QUEUE */
         <div className="bento-card p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="font-bold text-base flex items-center gap-2">
-                <Receipt className="w-4 h-4 text-[#7C5CFA]" />
-                Subscription Payment Records
+              <h3 className="font-extrabold text-base flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#7C5CFA]" />
+                UPI Payment Approval Queue
               </h3>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                {usingSamplePayments
-                  ? 'Showing sample preview rows until the first live checkout completes.'
-                  : `Live verified receipts synced from Firestore · Total paid: ₹${totalRevenueInr.toLocaleString()}`}
+                Verify student UTR transaction IDs and activate Plus (₹49) or Pro (₹99) plans immediately.
               </p>
             </div>
 
-            <div className="bento-pastel-mint px-4 py-2 rounded-2xl text-xs font-extrabold font-mono-num text-emerald-800 dark:text-emerald-200">
-              Total Paid: ₹{totalRevenueInr.toLocaleString()}
+            {/* Status Filter Pills: pending | paid | failed | all */}
+            <div
+              role="group"
+              aria-label="Filter payments by status"
+              className="inline-flex items-center gap-1 p-1 rounded-full subtle-surface flex-wrap"
+            >
+              {(
+                [
+                  { id: 'pending', label: `Pending (${counts.pending})` },
+                  { id: 'paid', label: `Paid (${counts.paid})` },
+                  { id: 'failed', label: `Failed (${counts.failed})` },
+                  { id: 'all', label: `All (${counts.all})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                    statusFilter === tab.id
+                      ? 'bg-[#7C5CFA] text-white shadow-xs'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[640px]">
-              <thead>
-                <tr className="border-b border-[var(--border-glass)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  <th className="py-3 pr-4">Student Name</th>
-                  <th className="py-3 px-3">Plan</th>
-                  <th className="py-3 px-3">Amount (₹)</th>
-                  <th className="py-3 px-3">Order ID</th>
-                  <th className="py-3 px-3">Date</th>
-                  <th className="py-3 pl-3 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-glass)] text-xs">
-                {payments.map((rec) => {
-                  const sampleLabel = (rec as PaymentRecord & { sampleDateLabel?: string })
-                    .sampleDateLabel;
-                  const dateText = rec.createdAt?.toDate
-                    ? rec.createdAt.toDate().toLocaleDateString('en-IN', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                      })
-                    : sampleLabel || 'Today';
+          {filteredPayments.length === 0 ? (
+            <div className="subtle-surface rounded-2xl p-8 text-center space-y-1.5">
+              <p className="font-bold text-sm text-[var(--text-main)]">
+                No {statusFilter === 'all' ? '' : statusFilter} payment requests right now
+              </p>
+              <p className="text-xs text-[var(--text-muted)]">
+                When a student submits a 12-digit UTR for Plus or Pro, it will appear here in real time.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4">
+              {filteredPayments.map((rec) => {
+                const scholar = scholarByUid.get(rec.userId);
+                const studentName = scholar?.displayName || rec.studentName || 'Scholar';
+                const studentEmail =
+                  rec.studentEmail || scholar?.email || 'Email not recorded';
+                const studentClass = rec.classLevel || scholar?.classLevel || '11';
+                const studentState = rec.stateName || scholar?.stateName || 'India';
+                const isPending = rec.status === 'pending' || rec.status === 'created';
+                const isPaid = rec.status === 'paid';
+                const isBusy = busyPaymentId === rec.id;
 
-                  const statusLabel =
-                    rec.status === 'paid'
-                      ? 'Paid'
-                      : rec.status === 'created'
-                        ? 'Pending'
-                        : 'Failed';
-                  const statusClass =
-                    rec.status === 'paid'
-                      ? 'bg-[#E8F8EE] dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                      : rec.status === 'created'
-                        ? 'bg-[#FEF7E0] dark:bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                        : 'bg-rose-500/15 text-rose-600 dark:text-rose-400';
+                const timeLabel = rec.createdAt?.toDate
+                  ? rec.createdAt.toDate().toLocaleString('en-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : 'Just now';
 
-                  return (
-                    <tr key={rec.id} className="hover:bg-[var(--bg-subtle)]/60 transition-colors">
-                      <td className="py-3.5 pr-4 font-bold text-[var(--text-main)]">
-                        {rec.studentName}
-                      </td>
-                      <td className="py-3.5 px-3">
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#F3EEFF] dark:bg-violet-500/20 text-[#6344F5] dark:text-violet-300 font-bold capitalize">
-                          {rec.planPurchased} · {rec.billingCycle}
+                return (
+                  <div
+                    key={rec.id}
+                    className={`rounded-2xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition ${
+                      isPending
+                        ? 'border-amber-500/35 bg-amber-500/[0.04]'
+                        : 'border-[var(--border-glass)] bg-[var(--bg-subtle)]/40'
+                    }`}
+                  >
+                    <div className="space-y-2 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-extrabold text-sm text-[var(--text-main)]">
+                          {studentName}
                         </span>
-                      </td>
-                      <td className="py-3.5 px-3 font-mono-num font-extrabold text-[var(--text-main)]">
-                        ₹{rec.amountInr.toLocaleString()}
-                      </td>
-                      <td className="py-3.5 px-3 font-mono-num text-[11px] text-[var(--text-muted)]">
-                        {rec.gatewayOrderId}
-                      </td>
-                      <td className="py-3.5 px-3 font-mono-num text-[var(--text-muted)]">
-                        {dateText}
-                      </td>
-                      <td className="py-3.5 pl-3 text-right">
-                        <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${statusClass}`}>
-                          {statusLabel}
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#F3EEFF] dark:bg-violet-500/20 text-[#6344F5] dark:text-violet-300 text-[11px] font-extrabold">
+                          {rec.billingCycle === 'exam_pass'
+                            ? 'Exam Pass ₹99 (May 2027)'
+                            : rec.planPurchased === 'pro'
+                              ? 'Pro ₹99/mo'
+                              : 'Plus ₹49/mo'}
                         </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                            isPaid
+                              ? 'bg-[#E8F8EE] dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                              : isPending
+                                ? 'bg-[#FEF7E0] dark:bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                                : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {isPaid ? 'Paid & Activated' : isPending ? 'Pending Approval' : 'Failed / Rejected'}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
+                        <span className="font-medium text-[var(--text-main)]">{studentEmail}</span>
+                        <span>·</span>
+                        <span>
+                          Class {studentClass} ({studentState})
+                        </span>
+                        <span>·</span>
+                        <span className="font-mono-num">{timeLabel}</span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-glass)] text-xs">
+                          <span className="text-[11px] font-bold text-[var(--text-muted)]">
+                            UTR:
+                          </span>
+                          <span className="font-mono-num font-extrabold text-[var(--text-main)] select-all">
+                            {rec.gatewayPaymentId || '—'}
+                          </span>
+                          {rec.gatewayPaymentId && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyUtr(rec.id, rec.gatewayPaymentId)}
+                              className="text-[var(--accent-text)] hover:opacity-80 inline-flex items-center gap-1 font-bold cursor-pointer"
+                            >
+                              {copiedUtrId === rec.id ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  Copy
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                        <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                          Order: {rec.gatewayOrderId}
+                        </span>
+                      </div>
+                    </div>
+
+                    {isPending && (
+                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleApprove(rec)}
+                          className="px-4 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Approve &amp; Activate Plan
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleReject(rec)}
+                          className="px-4 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-50"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          Reject / Invalid UTR
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       ) : (
+        /* TAB 2: UPI PAYMENT SETTINGS, 3-ADMIN ROSTER & SCHOLAR DIRECTORY */
         <>
+          {/* Admin UPI ID Configuration Card */}
+          <div className="bento-card p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <QrCode className="w-4 h-4 text-[#7C5CFA]" />
+              <div>
+                <h3 className="font-bold text-base">Receiver UPI Payment Settings</h3>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Students scan and pay directly to this UPI ID inside the Upgrade Modal.
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleSaveUpiSettings}
+              className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+            >
+              <div className="sm:col-span-5">
+                <label
+                  htmlFor="admin-upi-id"
+                  className="block text-xs font-semibold text-[var(--text-muted)] mb-1.5"
+                >
+                  Receiver UPI ID
+                </label>
+                <input
+                  id="admin-upi-id"
+                  type="text"
+                  required
+                  maxLength={100}
+                  value={upiDraft}
+                  onChange={(e) => setUpiDraft(e.target.value)}
+                  placeholder="gandikotaradhakrishna5@okaxis"
+                  className="life-input w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-mono-num"
+                />
+              </div>
+
+              <div className="sm:col-span-4">
+                <label
+                  htmlFor="admin-merchant-name"
+                  className="block text-xs font-semibold text-[var(--text-muted)] mb-1.5"
+                >
+                  Display Merchant Name
+                </label>
+                <input
+                  id="admin-merchant-name"
+                  type="text"
+                  required
+                  maxLength={60}
+                  value={merchantDraft}
+                  onChange={(e) => setMerchantDraft(e.target.value)}
+                  placeholder="LIFE OS"
+                  className="life-input w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-3">
+                <button
+                  type="submit"
+                  disabled={savingUpi}
+                  className="w-full aura-violet-banner text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {savingUpi ? 'Saving...' : 'Save UPI ID'}
+                </button>
+              </div>
+            </form>
+          </div>
+
           {/* 3-Admin Roster Card */}
           <div className="bento-card p-6 space-y-4">
             <div className="flex items-center justify-between">
@@ -463,10 +637,15 @@ export function AdminView({
                           {scholar.initials}
                         </div>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-bold text-sm truncate">
                               {scholar.displayName}
                             </span>
+                            {scholar.email && (
+                              <span className="text-[11px] text-[var(--text-muted)] truncate">
+                                ({scholar.email})
+                              </span>
+                            )}
                             {isSelf && (
                               <span className="text-[11px] font-semibold text-[var(--accent-text)]">
                                 (You)
@@ -474,6 +653,7 @@ export function AdminView({
                             )}
                           </div>
                           <p className="text-xs text-[var(--text-muted)] truncate">
+                            Class {scholar.classLevel || '11'} · {scholar.stateName || 'India'} ·{' '}
                             {scholar.examTarget} · LVL {rank.level} ·{' '}
                             <span className="font-mono-num">{scholar.xp.toLocaleString()} XP</span>
                           </p>
@@ -481,6 +661,25 @@ export function AdminView({
                       </div>
 
                       <div className="flex items-center gap-2.5 flex-wrap">
+                        {!isScholarAdmin && (
+                          <select
+                            aria-label={`Role for ${scholar.displayName}`}
+                            disabled={isBusy}
+                            value={scholar.role === 'teacher' ? 'teacher' : 'student'}
+                            onChange={(e) =>
+                              void handleRoleOrPlanChange(
+                                scholar,
+                                e.target.value as 'student' | 'teacher',
+                                scholar.plan || 'free'
+                              )
+                            }
+                            className="life-input px-3 py-1.5 rounded-xl text-xs font-semibold capitalize cursor-pointer"
+                          >
+                            <option value="student">Student</option>
+                            <option value="teacher">Teacher</option>
+                          </select>
+                        )}
+
                         <select
                           aria-label={`Plan for ${scholar.displayName}`}
                           disabled={isBusy}
@@ -501,11 +700,7 @@ export function AdminView({
 
                         <button
                           type="button"
-                          disabled={
-                            isBusy ||
-                            isSelf ||
-                            (!isScholarAdmin && atAdminLimit)
-                          }
+                          disabled={isBusy || isSelf || (!isScholarAdmin && atAdminLimit)}
                           onClick={() =>
                             void handleRoleOrPlanChange(
                               scholar,

@@ -5,10 +5,12 @@ export type ViewId =
   | 'dashboard'
   | 'pyqs'
   | 'notes'
+  | 'mistakes'
   | 'flashcards'
   | 'rescue'
   | 'jee'
   | 'ipe'
+  | 'resources'
   | 'progress'
   | 'grades'
   | 'planner'
@@ -20,36 +22,120 @@ export type PriorityLevel = 'high' | 'medium' | 'low';
 export type DayOfWeek = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
 export type SleepQuality = 'great' | 'good' | 'fair' | 'poor';
 export type FlashcardRating = 'new' | 'hard' | 'easy';
-export type UserRole = 'student' | 'admin';
+export type UserRole = 'student' | 'teacher' | 'admin';
+export type TeacherTabId = 'classes' | 'builder' | 'live' | 'assign';
+export type StudyResourceCategory =
+  | 'Textbook'
+  | 'PYQ & Model Papers'
+  | 'Video Lectures'
+  | 'Interactive Labs'
+  | 'Competitive Prep';
+export type StudyResourceBoardTag = 'ALL' | 'TG_STATE' | 'AP_STATE' | 'CBSE' | 'JEE_NEET';
 export type UserPlan = 'free' | 'plus' | 'pro';
-export type JeeClassLevel = '11' | '12';
-export type JeeSubject = 'Physics' | 'Chemistry' | 'Mathematics';
-export type MemoryNoteSubject = JeeSubject | 'English' | 'Sanskrit';
-export type JeeWeightage = 'High' | 'Medium' | 'Core';
-export type ChapterStatus = 'not_started' | 'revising' | 'mastered';
-export type BoardRegion = 'TG' | 'AP' | 'BOTH';
-export type BoardSubject =
-  | 'Maths 1A'
-  | 'Maths 1B'
-  | 'Maths 2A'
-  | 'Maths 2B'
+export type ClassLevel =
+  | '1'
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9'
+  | '10'
+  | '11'
+  | '12';
+export type JeeClassLevel = ClassLevel;
+export type AcademicStream = 'MPC' | 'BiPC' | 'Commerce';
+export type JeeSubject =
   | 'Physics'
   | 'Chemistry'
+  | 'Mathematics'
+  | 'Botany'
+  | 'Zoology'
+  | 'Biology'
+  | 'Accountancy'
+  | 'Economics'
+  | 'Commerce'
+  | 'Brain Gym';
+export type MemoryNoteSubject =
+  | 'Physics'
+  | 'Chemistry'
+  | 'Mathematics'
+  | 'Botany'
+  | 'Zoology'
+  | 'Biology'
+  | 'Accountancy'
+  | 'Economics'
+  | 'Commerce'
   | 'English'
-  | 'Sanskrit';
-export type PyqExamType = 'JEE' | 'TG_IPE' | 'AP_IPE';
+  | 'Sanskrit'
+  | 'EVS'
+  | 'Hindi'
+  | 'Social Studies';
+export type JeeWeightage = 'High' | 'Medium' | 'Core' | 'Foundation';
+export type ChapterStatus = 'not_started' | 'revising' | 'mastered';
+export type BoardRegion =
+  | 'STATE_BOARD'
+  | 'CBSE'
+  | 'ICSE'
+  | 'TG_STATE'
+  | 'AP_STATE'
+  | 'MH_STATE'
+  | 'KA_STATE'
+  | 'TN_STATE'
+  | 'KL_STATE'
+  | 'UP_STATE'
+  | 'WB_STATE'
+  | 'GJ_STATE'
+  | 'RJ_STATE'
+  | 'NCERT_STATE'
+  | 'TG'
+  | 'AP'
+  | 'BOTH';
+export type BoardSubject = string;
+export type PyqExamType =
+  | 'JEE'
+  | 'FOUNDATION'
+  | 'BRAIN_GYM'
+  | 'TG_IPE'
+  | 'AP_IPE'
+  | 'STATE_BOARD'
+  | 'CBSE'
+  | 'ICSE';
 export type GpaScale = '4.0' | '10.0';
 export type AssessmentCategory = 'exam' | 'assignment' | 'quiz' | 'lab' | 'project';
+export type MistakeErrorReason =
+  | 'Formula forgotten'
+  | 'Calculation error'
+  | 'Concept gap'
+  | 'Misread question';
+
+export const MISTAKE_ERROR_TAGS: MistakeErrorReason[] = [
+  'Formula forgotten',
+  'Calculation error',
+  'Concept gap',
+  'Misread question',
+];
 
 export const DAYS_OF_WEEK: DayOfWeek[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'gandikotaradhakrishna5@gmail.com';
 export const MAX_ADMINS_LIMIT = 3;
 
+export const DEFAULT_UPI_ID = 'gandikotaradhakrishna5@okaxis';
+export const DEFAULT_MERCHANT_NAME = 'LIFE OS';
+
 export interface UserProfile {
   ownerId: string;
   displayName: string;
+  email?: string;
   initials: string;
   examTarget: string;
+  stateName: string;
+  board: string;
+  classLevel: ClassLevel;
+  stream: AcademicStream;
+  onboardingDone: boolean;
   role: UserRole;
   plan: UserPlan;
   activeSubject: string;
@@ -68,6 +154,76 @@ export interface UserProfile {
   updatedAt?: Timestamp;
 }
 
+export interface Classroom {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  className: string;
+  subject: string;
+  classLevel: ClassLevel;
+  stream: AcademicStream | 'ALL';
+  stateName: string;
+  board: string;
+  joinCode: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface ClassroomMember {
+  id: string;
+  classroomId: string;
+  teacherId: string;
+  studentId: string;
+  studentName: string;
+  studentInitials: string;
+  classLevel: ClassLevel;
+  xp: number;
+  streakDays: number;
+  masteredCount: number;
+  weakChapters: string[];
+  joinedAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface LessonStep {
+  title: string;
+  body: string;
+}
+
+export interface TeacherLesson {
+  id: string;
+  classroomId: string;
+  teacherId: string;
+  teacherName: string;
+  subject: string;
+  classLevel: ClassLevel;
+  chapterName: string;
+  title: string;
+  coreSteps: LessonStep[];
+  workedExamples: string;
+  examBlueprintTips: string;
+  homeworkSummary: string;
+  isLiveBoard: boolean;
+  published: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface StudyResource {
+  id: string;
+  title: string;
+  provider: string;
+  category: StudyResourceCategory;
+  classRange: string;
+  boardTag: StudyResourceBoardTag;
+  subject: string;
+  resourceUrl: string;
+  description: string;
+  isOfficial: boolean;
+  createdByUid?: string;
+  createdAt?: Timestamp;
+}
+
 export interface AdminRecord {
   id: string;
   uid: string;
@@ -76,21 +232,27 @@ export interface AdminRecord {
   createdAt?: Timestamp;
 }
 
-export interface MonetizationConfig {
-  freeTierAdsEnabled: boolean;
-  updatedBy: string;
+export type PaidPlanTier = 'plus' | 'pro';
+export type BillingCycle = 'monthly' | 'annual' | 'exam_pass';
+export type UpgradeOptionId = 'free' | 'plus' | 'pro' | 'exam_pass';
+export type PaidUpgradeOptionId = 'plus' | 'pro' | 'exam_pass';
+export type PaymentStatus = 'created' | 'pending' | 'paid' | 'failed';
+export type PaymentMethodType = 'upi' | 'card_netbanking';
+
+export interface PaymentSettings {
+  upiId: string;
+  merchantName: string;
+  updatedBy?: string;
   updatedAt?: Timestamp;
 }
-
-export type PaidPlanTier = 'plus' | 'pro';
-export type BillingCycle = 'monthly' | 'annual';
-export type PaymentStatus = 'created' | 'paid' | 'failed';
-export type PaymentMethodType = 'upi' | 'card_netbanking';
 
 export interface PaymentRecord {
   id: string;
   userId: string;
   studentName: string;
+  studentEmail?: string;
+  classLevel?: string;
+  stateName?: string;
   planPurchased: PaidPlanTier;
   billingCycle: BillingCycle;
   amountInr: number;
@@ -99,8 +261,9 @@ export interface PaymentRecord {
   gatewayOrderId: string;
   gatewayPaymentId: string;
   status: PaymentStatus;
+  reviewedBy?: string;
+  reviewedAt?: Timestamp;
   createdAt?: Timestamp;
-  isSamplePreview?: boolean;
 }
 
 export interface LeaderboardEntry {
@@ -168,6 +331,9 @@ export interface StudyTask {
   dueDate: string;
   done: boolean;
   xpAwarded: boolean;
+  assignedByTeacherId?: string;
+  assignedByName?: string;
+  classroomId?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -180,6 +346,11 @@ export interface SmartNote {
   content: string;
   formulaSnippet: string;
   pinned: boolean;
+  isMistake?: boolean;
+  errorReason?: string;
+  questionPrompt?: string;
+  correctSolution?: string;
+  isResolved?: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -244,6 +415,7 @@ export interface ActiveNoteContext {
 export interface JeeChapter {
   id: number;
   classLevel: JeeClassLevel;
+  stream?: AcademicStream | 'ALL';
   subject: JeeSubject;
   chapterName: string;
   weightage: JeeWeightage;
@@ -260,12 +432,46 @@ export interface UserChapterProgress {
 
 export interface BoardChapter {
   id: number;
+  stateName: string;
   board: BoardRegion;
-  classLevel: JeeClassLevel;
+  stream?: AcademicStream | 'ALL';
+  classLevel: ClassLevel;
   subject: BoardSubject;
   chapterName: string;
   ipeBlueprint: string;
   isGunshot: boolean;
+}
+
+export type ChapterMaterialMode = 'notes' | 'important_qs' | 'quiz';
+
+export interface ChapterMaterialQuizItem {
+  id: string;
+  question: string;
+  options: [string, string, string, string];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface GeneratedSyllabusChapter {
+  id: number;
+  subject: string;
+  chapterName: string;
+  ipeBlueprint: string;
+  isGunshot: boolean;
+  sampleQuestion?: string;
+  sampleSolution?: string;
+}
+
+export interface GeneratedSyllabusPack {
+  id: string;
+  ownerId: string;
+  stateName: string;
+  board: string;
+  classLevel: ClassLevel;
+  chapters: GeneratedSyllabusChapter[];
+  activeModel: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
 }
 
 export interface UserBoardProgress {
@@ -309,6 +515,16 @@ export interface DailyMockTest {
   questions: DailyMockQuestion[];
   createdByUid: string;
   createdAt?: Timestamp;
+}
+
+export interface MistakeRetestQuestion {
+  id: string;
+  subject: string;
+  question: string;
+  options: [string, string, string, string];
+  correctIndex: number;
+  explanation: string;
+  targetMistakeId?: string;
 }
 
 export interface MemoryNote {

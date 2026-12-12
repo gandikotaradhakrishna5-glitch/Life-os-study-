@@ -8,6 +8,8 @@ import {
   BookOpen,
   Bot,
   CalendarClock,
+  ClipboardCheck,
+  Clock,
   Compass,
   Crown,
   FileText,
@@ -15,11 +17,13 @@ import {
   GraduationCap,
   Home,
   Layers,
+  Library,
   LogOut,
   Menu,
   Moon,
   NotebookPen,
   Plus,
+  Presentation,
   RotateCcw,
   ShieldCheck,
   Sparkles,
@@ -29,10 +33,14 @@ import {
   X,
 } from 'lucide-react';
 import { auth } from './firebase';
+import { BOARD_SYLLABUS } from './data/boardSyllabus';
+import { JEE_SYLLABUS } from './data/jeeSyllabus';
 import {
   addClassmatePeer,
+  assignHomeworkToClassroom,
   awardUserXp,
-  completeSubscriptionPayment,
+  completeUserOnboarding,
+  createClassroom,
   createCourseGrade,
   createCustomPyq,
   createFlashcard,
@@ -41,7 +49,9 @@ import {
   createMemoryNote,
   createScheduleBlock,
   createSmartNote,
+  createStudyResource,
   createTask,
+  deleteClassroom,
   deleteCourseGrade,
   deleteCustomPyq,
   deleteFlashcard,
@@ -50,15 +60,22 @@ import {
   deleteMemoryNote,
   deleteScheduleBlock,
   deleteSmartNote,
+  deleteStudyResource,
   deleteTask,
+  deleteTeacherLesson,
   ensureUserProfileAndSeed,
+  fetchClassroomsByIds,
   getOrCreateDailyMock,
+  joinClassroomByCode,
+  leaveClassroom,
   logFocusStudySession,
   logTodayWorkout,
   removeClassmatePeer,
   reviewFlashcard,
+  saveTeacherLesson,
   seedSampleCoursesAndAssessments,
   seedStarterMemoryNotes,
+  submitUpiPaymentForApproval,
   subscribeAssessments,
   subscribeBoardProgress,
   subscribeChapterProgress,
@@ -67,23 +84,31 @@ import {
   subscribeCustomPyqs,
   subscribeFlashcardDecks,
   subscribeFlashcards,
+  subscribeLessonsForClassroom,
   subscribeMemoryNotes,
-  subscribeMonetizationConfig,
   subscribeNotes,
+  subscribePaymentSettings,
   subscribePublicLeaderboard,
   subscribeSchedule,
+  subscribeStudentMemberships,
   subscribeStudyLogs,
+  subscribeStudyResources,
   subscribeTasks,
+  subscribeTeacherClassroomMembers,
+  subscribeTeacherClassrooms,
+  subscribeTeacherLessons,
   subscribeUserPayments,
   subscribeUserProfile,
   subscribeWellnessLogs,
+  switchStudentTeacherRole,
+  syncStudentClassroomMetrics,
+  toggleLessonLiveBoard,
   toggleMemoryNoteRescue,
   toggleScheduleBlockCompleted,
   toggleTaskCompletion,
   toggleTodayWellnessHabit,
   updateCourseGrade,
   updateLiveStudyStatus,
-  updateMonetizationConfig,
   updateSmartNote,
   updateTodayHydration,
   updateTodaySleep,
@@ -94,8 +119,12 @@ import {
 } from './services/lifeOsDb';
 import {
   computeRankFromXp,
+  DEFAULT_MERCHANT_NAME,
+  DEFAULT_UPI_ID,
   getTodayIsoDate,
   type ActiveNoteContext,
+  type Classroom,
+  type ClassroomMember,
   type ClassmatePeer,
   type CourseGrade,
   type FlashcardDeck,
@@ -104,12 +133,17 @@ import {
   type LeaderboardEntry,
   type MemoryNote,
   type MemoryNoteSubject,
+  type PaidPlanTier,
   type PaymentRecord,
+  type PaymentSettings,
   type PreviousQuestion,
   type ScheduleBlock,
   type SmartNote,
   type StudyLog,
+  type StudyResource,
   type StudyTask,
+  type TeacherLesson,
+  type TeacherTabId,
   type ThemeId,
   type UserBoardProgress,
   type UserChapterProgress,
@@ -136,6 +170,10 @@ import { ProfileModal } from './components/ProfileModal';
 import { WelcomeTourModal } from './components/WelcomeTourModal';
 import { QuickAddModal } from './components/QuickAddModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { UpgradeModal } from './components/UpgradeModal';
+import { OnboardingModal } from './components/OnboardingModal';
+import { TeacherStudioView } from './components/TeacherStudioView';
+import { StudyResourcesView } from './components/StudyResourcesView';
 
 const AURA_LIGHT_MIGRATION_KEY = 'lifeos_aura_light_v2_migrated';
 
@@ -171,7 +209,22 @@ export default function App() {
   const [courses, setCourses] = useState<CourseGrade[]>([]);
   const [assessments, setAssessments] = useState<GradeAssessment[]>([]);
   const [userPayments, setUserPayments] = useState<PaymentRecord[]>([]);
-  const [freeTierAdsEnabled, setFreeTierAdsEnabled] = useState(true);
+  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>({
+    upiId: DEFAULT_UPI_ID,
+    merchantName: DEFAULT_MERCHANT_NAME,
+  });
+  const [studyResources, setStudyResources] = useState<StudyResource[]>([]);
+
+  // Teacher Studio & Student My Classes state
+  const [teacherPreview, setTeacherPreview] = useState(false);
+  const [activeTeacherTab, setActiveTeacherTab] = useState<TeacherTabId>('classes');
+  const [teacherVaultOpen, setTeacherVaultOpen] = useState(false);
+  const [teacherClassrooms, setTeacherClassrooms] = useState<Classroom[]>([]);
+  const [teacherMembers, setTeacherMembers] = useState<ClassroomMember[]>([]);
+  const [teacherLessons, setTeacherLessons] = useState<TeacherLesson[]>([]);
+  const [studentMemberships, setStudentMemberships] = useState<ClassroomMember[]>([]);
+  const [joinedClassrooms, setJoinedClassrooms] = useState<Classroom[]>([]);
+  const [lessonsByClass, setLessonsByClass] = useState<Record<string, TeacherLesson[]>>({});
 
   // UI state
   const [activeView, setActiveView] = useState<ViewId>('dashboard');
@@ -179,6 +232,9 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeId>('light');
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
+  const [upgradeInitialTier, setUpgradeInitialTier] = useState<PaidPlanTier | null>(null);
+  const [upgradeLockedFeature, setUpgradeLockedFeature] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [welcomeTourOpen, setWelcomeTourOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -266,7 +322,13 @@ export default function App() {
       setCourses([]);
       setAssessments([]);
       setUserPayments([]);
-      setFreeTierAdsEnabled(true);
+      setStudyResources([]);
+      setTeacherClassrooms([]);
+      setTeacherMembers([]);
+      setTeacherLessons([]);
+      setStudentMemberships([]);
+      setJoinedClassrooms([]);
+      setLessonsByClass({});
       return;
     }
 
@@ -333,7 +395,9 @@ export default function App() {
           subscribeCourses(uid, setCourses),
           subscribeAssessments(uid, setAssessments),
           subscribeUserPayments(uid, setUserPayments),
-          subscribeMonetizationConfig(setFreeTierAdsEnabled)
+          subscribePaymentSettings(setPaymentSettings),
+          subscribeStudyResources(setStudyResources),
+          subscribeStudentMemberships(uid, setStudentMemberships)
         );
       } catch (err) {
         if (!cancelled) {
@@ -361,6 +425,106 @@ export default function App() {
     };
   }, [authReady, uid, user?.displayName, user?.email, retryNonce]);
 
+  const isTeacherWorkspace =
+    profile?.role === 'teacher' || (profile?.role === 'admin' && teacherPreview);
+
+  // Subscribe to Teacher Studio data when operating in Teacher mode
+  useEffect(() => {
+    if (!uid || !isTeacherWorkspace) {
+      setTeacherClassrooms([]);
+      setTeacherMembers([]);
+      setTeacherLessons([]);
+      return;
+    }
+    const u1 = subscribeTeacherClassrooms(uid, setTeacherClassrooms);
+    const u2 = subscribeTeacherClassroomMembers(uid, setTeacherMembers);
+    const u3 = subscribeTeacherLessons(uid, setTeacherLessons);
+    return () => {
+      u1();
+      u2();
+      u3();
+    };
+  }, [uid, isTeacherWorkspace]);
+
+  // Fetch joined classrooms & subscribe to published/live lessons per joined class
+  const joinedClassroomIds = useMemo(
+    () => Array.from(new Set(studentMemberships.map((m) => m.classroomId))).slice(0, 10),
+    [studentMemberships]
+  );
+
+  useEffect(() => {
+    if (!uid || joinedClassroomIds.length === 0) {
+      setJoinedClassrooms([]);
+      setLessonsByClass({});
+      return;
+    }
+    let active = true;
+    void fetchClassroomsByIds(joinedClassroomIds).then((list) => {
+      if (active) setJoinedClassrooms(list);
+    });
+
+    const unsubs = joinedClassroomIds.map((cid) =>
+      subscribeLessonsForClassroom(cid, (items) => {
+        setLessonsByClass((prev) => ({ ...prev, [cid]: items }));
+      })
+    );
+
+    return () => {
+      active = false;
+      unsubs.forEach((u) => u());
+    };
+  }, [uid, joinedClassroomIds]);
+
+  const classroomLessons = useMemo(() => {
+    const merged = Object.values(lessonsByClass).flat();
+    return merged.sort((a, b) => {
+      if (a.isLiveBoard !== b.isLiveBoard) return a.isLiveBoard ? -1 : 1;
+      return (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0);
+    });
+  }, [lessonsByClass]);
+
+  const studentMasteryStats = useMemo(() => {
+    const masteredJee = chapterProgress.filter((c) => c.status === 'mastered').length;
+    const masteredBoard = boardProgress.filter((b) => b.status === 'mastered').length;
+    const weakNames: string[] = [];
+
+    for (const cp of chapterProgress) {
+      if (cp.status === 'revising') {
+        const ch = JEE_SYLLABUS.find((item) => item.id === cp.chapterId);
+        if (ch) weakNames.push(ch.chapterName);
+      }
+    }
+    for (const bp of boardProgress) {
+      if (bp.status === 'revising') {
+        const ch = BOARD_SYLLABUS.find((item) => item.id === bp.chapterId);
+        if (ch && !weakNames.includes(ch.chapterName)) weakNames.push(ch.chapterName);
+      }
+    }
+    return {
+      masteredCount: masteredJee + masteredBoard,
+      weakChapters: weakNames.slice(0, 12),
+    };
+  }, [chapterProgress, boardProgress]);
+
+  // Keep joined classroom roster metrics in sync when student earns XP / masters chapters
+  useEffect(() => {
+    if (!profile || studentMemberships.length === 0) return;
+    const t = window.setTimeout(() => {
+      void syncStudentClassroomMetrics(
+        profile,
+        studentMemberships,
+        studentMasteryStats.masteredCount,
+        studentMasteryStats.weakChapters
+      );
+    }, 800);
+    return () => window.clearTimeout(t);
+  }, [
+    profile,
+    studentMemberships,
+    studentMasteryStats.masteredCount,
+    studentMasteryStats.weakChapters,
+  ]);
+
   const today = getTodayIsoDate();
   const todayWellness = useMemo(
     () => wellnessLogs.find((w) => w.date === today) ?? null,
@@ -377,11 +541,22 @@ export default function App() {
     [memoryNotes]
   );
 
+  const pendingPayment = useMemo(
+    () => userPayments.find((p) => p.status === 'pending') ?? null,
+    [userPayments]
+  );
+
   const handleThemeSwitch = async (nextTheme: ThemeId) => {
     setTheme(nextTheme);
     if (uid) {
       await runMutation(() => updateUserTheme(uid, nextTheme)).catch(() => {});
     }
+  };
+
+  const handleOpenUpgrade = (tier?: PaidPlanTier, featureLabel?: string) => {
+    setUpgradeInitialTier(tier ?? null);
+    setUpgradeLockedFeature(featureLabel ?? null);
+    setUpgradeModalOpen(true);
   };
 
   const handleCompleteWelcomeTour = () => {
@@ -548,6 +723,13 @@ export default function App() {
       pastelClass: 'bg-[#FCE7F3] dark:bg-pink-500/20 text-pink-600 dark:text-pink-300',
     },
     {
+      id: 'resources',
+      label: 'Study Sources Vault',
+      subtitle: 'NCERT, SCERT & Labs',
+      icon: Library,
+      pastelClass: 'bg-[#EBF6FF] dark:bg-sky-500/20 text-sky-600 dark:text-sky-300',
+    },
+    {
       id: 'progress',
       label: 'Your Progress',
       subtitle: 'Weekly stats & streaks',
@@ -566,7 +748,7 @@ export default function App() {
           {
             id: 'admin' as ViewId,
             label: 'Admin Panel',
-            subtitle: 'Governance & roles',
+            subtitle: 'Governance & approvals',
             icon: ShieldCheck,
             pastelClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
           },
@@ -688,117 +870,266 @@ export default function App() {
 
       {/* TWO-COLUMN SPLIT WORKSPACE SHELL */}
       <div className="relative z-10 min-h-screen flex flex-col md:flex-row gap-5 lg:gap-6 max-w-[1460px] mx-auto px-3 sm:px-5 lg:px-6 pt-3 sm:pt-5">
-        {/* LEFT COLUMN (OPTIONS & STUDY RAIL - Crisp white rounded-3xl panel on >= 768px) */}
-        <aside
-          aria-label="Study options rail"
-          className="hidden md:flex flex-col w-72 shrink-0 md:sticky md:top-5 md:max-h-[calc(100vh-2.5rem)]"
-        >
-          <div className="bento-card p-4 flex flex-col justify-between gap-4 h-full overflow-y-auto">
-            <div className="space-y-4">
-              {/* Brand Header */}
-              <div className="flex items-center justify-between gap-2 px-1.5 pt-0.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-2xl aura-violet-banner flex items-center justify-center text-white font-extrabold text-base shrink-0">
-                    L
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-extrabold text-base tracking-tight whitespace-nowrap">
-                      LIFE OS
+        {isTeacherWorkspace ? (
+          /* TEACHER STUDIO LEFT RAIL */
+          <aside
+            aria-label="Teacher studio navigation rail"
+            className="hidden md:flex flex-col w-72 shrink-0 md:sticky md:top-5 md:max-h-[calc(100vh-2.5rem)]"
+          >
+            <div className="bento-card p-4 flex flex-col justify-between gap-4 h-full overflow-y-auto">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2 px-1.5 pt-0.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-2xl aura-violet-banner flex items-center justify-center text-white font-extrabold text-base shrink-0">
+                      L
                     </div>
-                    <p className="text-[11px] text-[var(--text-muted)] truncate">
-                      Study Options Rail
-                    </p>
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-base tracking-tight whitespace-nowrap">
+                        LIFE OS
+                      </div>
+                      <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 truncate">
+                        Teacher Studio
+                      </p>
+                    </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setQuickAddOpen(true)}
-                  aria-label="Quick add"
-                  title="Quick add"
-                  className="w-8 h-8 rounded-full bg-[#F3EEFF] dark:bg-violet-500/20 text-[#6344F5] dark:text-violet-300 flex items-center justify-center hover:scale-105 transition cursor-pointer shrink-0"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </div>
 
-              {/* 1-5 Core Study Options */}
-              <nav className="space-y-1" aria-label="Core study navigation">
-                {coreStudyItems.map(renderRailButton)}
-              </nav>
+                <nav className="space-y-1.5" aria-label="Teacher workspace navigation">
+                  {(
+                    [
+                      { id: 'classes', label: 'Classes & Roster', subtitle: 'Join codes & XP stats', icon: Users },
+                      { id: 'builder', label: 'Lesson Builder', subtitle: 'AI & structured decks', icon: BookOpen },
+                      { id: 'live', label: 'Live Chalkboard', subtitle: 'Smartboard present mode', icon: Presentation },
+                      { id: 'assign', label: 'Assign & Review', subtitle: 'Homework & weak spots', icon: ClipboardCheck },
+                    ] as const
+                  ).map((item) => {
+                    const Icon = item.icon;
+                    const active = !teacherVaultOpen && activeTeacherTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setTeacherVaultOpen(false);
+                          setActiveTeacherTab(item.id);
+                        }}
+                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer ${
+                          active
+                            ? 'bg-gradient-to-r from-[#7C5CFA] to-[#6344F5] text-white shadow-[0_8px_18px_-6px_rgba(124,92,250,0.48)]'
+                            : 'hover:bg-[var(--bg-subtle)] text-[var(--text-main)]'
+                        }`}
+                      >
+                        <span
+                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                            active ? 'bg-white/20 text-white' : 'bg-[#F3EEFF] dark:bg-violet-500/20 text-[#6344F5] dark:text-violet-300'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-xs sm:text-[13px] font-bold truncate">
+                            {item.label}
+                          </span>
+                          <span className={`block text-[10px] truncate ${active ? 'text-white/80' : 'text-[var(--text-muted)]'}`}>
+                            {item.subtitle}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
 
-              {/* More Divider Group */}
-              <div className="pt-3 border-t border-[var(--border-glass)] space-y-1">
-                <p className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  More
-                </p>
-                <nav className="space-y-1" aria-label="More study modules">
-                  {moreItems.map(renderRailButton)}
+                  <div className="pt-3 border-t border-[var(--border-glass)]">
+                    <button
+                      type="button"
+                      onClick={() => setTeacherVaultOpen(true)}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer ${
+                        teacherVaultOpen
+                          ? 'bg-gradient-to-r from-[#7C5CFA] to-[#6344F5] text-white shadow-[0_8px_18px_-6px_rgba(124,92,250,0.48)]'
+                          : 'hover:bg-[var(--bg-subtle)] text-[var(--text-main)]'
+                      }`}
+                    >
+                      <span
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                          teacherVaultOpen ? 'bg-white/20 text-white' : 'bg-[#EBF6FF] dark:bg-sky-500/20 text-sky-600 dark:text-sky-300'
+                        }`}
+                      >
+                        <Library className="w-4 h-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-xs sm:text-[13px] font-bold truncate">
+                          Study Sources Vault
+                        </span>
+                        <span className={`block text-[10px] truncate ${teacherVaultOpen ? 'text-white/80' : 'text-[var(--text-muted)]'}`}>
+                          NCERT, SCERT &amp; publish
+                        </span>
+                      </span>
+                    </button>
+                  </div>
                 </nav>
               </div>
+
+              <div className="space-y-2.5 pt-3 border-t border-[var(--border-glass)]">
+                <button
+                  type="button"
+                  onClick={() => setProfileModalOpen(true)}
+                  className="w-full subtle-surface px-3 py-2.5 rounded-2xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <UserIcon className="w-3.5 h-3.5 text-[#7C5CFA]" />
+                  Profile &amp; Mode Switch
+                </button>
+              </div>
             </div>
-
-            {/* AI Co-Pilot Shortcut + Scholar Rank Card */}
-            <div className="space-y-3 pt-2 border-t border-[var(--border-glass)]">
-              <button
-                type="button"
-                onClick={() => setAiDrawerOpen(true)}
-                className="w-full flex items-center justify-between px-3 py-2.5 rounded-2xl subtle-surface text-xs font-bold hover:text-[var(--accent-text)] transition cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Bot className="w-4 h-4 text-[#7C5CFA] shrink-0" />
-                  AI Study Co-Pilot
-                </span>
-                <span className="text-[11px] font-bold text-[#6344F5] dark:text-violet-300 bg-[#F3EEFF] dark:bg-violet-500/20 px-2 py-0.5 rounded-full">
-                  Ask
-                </span>
-              </button>
-
-              <div className="subtle-surface rounded-2xl p-3.5">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-                    Scholar Rank
-                  </span>
-                  <span className="text-[11px] font-mono-num font-bold text-[var(--accent-text)]">
-                    LVL {rank.level}
-                  </span>
+          </aside>
+        ) : (
+          /* LEFT COLUMN (OPTIONS & STUDY RAIL - Crisp white rounded-3xl panel on >= 768px) */
+          <aside
+            aria-label="Study options rail"
+            className="hidden md:flex flex-col w-72 shrink-0 md:sticky md:top-5 md:max-h-[calc(100vh-2.5rem)]"
+          >
+            <div className="bento-card p-4 flex flex-col justify-between gap-4 h-full overflow-y-auto">
+              <div className="space-y-4">
+                {/* Brand Header */}
+                <div className="flex items-center justify-between gap-2 px-1.5 pt-0.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-2xl aura-violet-banner flex items-center justify-center text-white font-extrabold text-base shrink-0">
+                      L
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-base tracking-tight whitespace-nowrap">
+                        LIFE OS
+                      </div>
+                      <p className="text-[11px] text-[var(--text-muted)] truncate">
+                        Study Options Rail
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setQuickAddOpen(true)}
+                    aria-label="Quick add"
+                    title="Quick add"
+                    className="w-8 h-8 rounded-full bg-[#F3EEFF] dark:bg-violet-500/20 text-[#6344F5] dark:text-violet-300 flex items-center justify-center hover:scale-105 transition cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
                 </div>
-                <div className="w-full h-1.5 rounded-full bg-[var(--ring-track)] overflow-hidden mb-1.5">
-                  <div
-                    className="h-full bg-gradient-to-r from-[#7C5CFA] to-[#6344F5] transition-all duration-500 rounded-full"
-                    style={{ width: `${rank.progressPct}%` }}
-                  />
+
+                {/* 1-5 Core Study Options */}
+                <nav className="space-y-1" aria-label="Core study navigation">
+                  {coreStudyItems.map(renderRailButton)}
+                </nav>
+
+                {/* More Divider Group */}
+                <div className="pt-3 border-t border-[var(--border-glass)] space-y-1">
+                  <p className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    More
+                  </p>
+                  <nav className="space-y-1" aria-label="More study modules">
+                    {moreItems.map(renderRailButton)}
+                  </nav>
                 </div>
-                <div className="flex justify-between text-[10px] font-mono-num text-[var(--text-muted)]">
-                  <span>{profile.xp.toLocaleString()} XP</span>
-                  <span>{rank.nextMilestoneXp.toLocaleString()} XP</span>
+              </div>
+
+              {/* AI Co-Pilot Shortcut + Scholar Rank Card */}
+              <div className="space-y-3 pt-2 border-t border-[var(--border-glass)]">
+                <button
+                  type="button"
+                  onClick={() => setAiDrawerOpen(true)}
+                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-2xl subtle-surface text-xs font-bold hover:text-[var(--accent-text)] transition cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Bot className="w-4 h-4 text-[#7C5CFA] shrink-0" />
+                    AI Study Co-Pilot
+                  </span>
+                  <span className="text-[11px] font-bold text-[#6344F5] dark:text-violet-300 bg-[#F3EEFF] dark:bg-violet-500/20 px-2 py-0.5 rounded-full">
+                    Ask
+                  </span>
+                </button>
+
+                <div className="subtle-surface rounded-2xl p-3.5">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                      Scholar Rank
+                    </span>
+                    <span className="text-[11px] font-mono-num font-bold text-[var(--accent-text)]">
+                      LVL {rank.level}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-[var(--ring-track)] overflow-hidden mb-1.5">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#7C5CFA] to-[#6344F5] transition-all duration-500 rounded-full"
+                      style={{ width: `${rank.progressPct}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-[10px] font-mono-num text-[var(--text-muted)]">
+                    <span>{profile.xp.toLocaleString()} XP</span>
+                    <span>{rank.nextMilestoneXp.toLocaleString()} XP</span>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        </aside>
+          </aside>
+        )}
 
-        {/* RIGHT COLUMN (ACTIVE STUDY WORKSPACE CONTENT - Full width + generous pb-28) */}
-        <main className="flex-1 min-w-0 space-y-6 pb-28">
-          {/* COMPACT TOP BAR: Mobile ☰ Menu + Greeting on left | Theme + AI + Avatar on right */}
+        {/* RIGHT COLUMN (ACTIVE STUDY WORKSPACE CONTENT - Full width + generous safe-area mobile clearance) */}
+        <main className="flex-1 min-w-0 space-y-6 pb-32 md:pb-28">
+          {/* COMPACT TOP BAR: Mobile ☰ Menu + Greeting on left | Plan + Theme + AI + Avatar on right */}
           <header className="flex items-center justify-between gap-3 pt-1">
             <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
               {/* Top-left Mobile Options Button (< 768px) */}
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                aria-label="Open options menu"
-                className="md:hidden px-3.5 py-2 rounded-full bg-[var(--bg-surface)] border border-[var(--border-glass)] text-xs font-bold text-[var(--text-main)] inline-flex items-center gap-1.5 shadow-xs hover:border-[#7C5CFA]/40 transition cursor-pointer shrink-0"
-              >
-                <Menu className="w-4 h-4 text-[#7C5CFA]" />
-                <span>Options</span>
-              </button>
+              {!isTeacherWorkspace && (
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(true)}
+                  aria-label="Open options menu"
+                  className="md:hidden px-3.5 py-2 rounded-full bg-[var(--bg-surface)] border border-[var(--border-glass)] text-xs font-bold text-[var(--text-main)] inline-flex items-center gap-1.5 shadow-xs hover:border-[#7C5CFA]/40 transition cursor-pointer shrink-0"
+                >
+                  <Menu className="w-4 h-4 text-[#7C5CFA]" />
+                  <span>Options</span>
+                </button>
+              )}
 
               <span className="font-bold text-sm sm:text-base text-[var(--text-main)] truncate">
                 Hey {greetingName}
               </span>
               <span className="px-3 py-1 rounded-full bg-[#EAE4FD] dark:bg-violet-500/20 text-[#6344F5] dark:text-violet-300 text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0">
-                {scholarBadgeLabel}
+                {isTeacherWorkspace ? 'Teacher Studio' : scholarBadgeLabel}
               </span>
+
+              {/* Plan / Verification Status Badge */}
+              {!isTeacherWorkspace && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleOpenUpgrade(profile.plan === 'plus' ? 'pro' : 'plus')
+                  }
+                  className={`px-3 py-1 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition shrink-0 ${
+                    pendingPayment
+                      ? 'bg-[#FEF7E0] dark:bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                      : profile.plan === 'pro'
+                        ? 'bg-[#E8F8EE] dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                        : profile.plan === 'plus'
+                          ? 'bg-[#F3EEFF] dark:bg-violet-500/20 text-[#6344F5] dark:text-violet-300'
+                          : 'subtle-surface text-[var(--text-main)] hover:text-[#6344F5]'
+                  }`}
+                >
+                  {pendingPayment ? (
+                    <>
+                      <Clock className="w-3 h-3" />
+                      Pending Verification
+                    </>
+                  ) : (
+                    <>
+                      <Crown className="w-3 h-3" />
+                      {profile.plan === 'pro'
+                        ? 'Pro Scholar'
+                        : profile.plan === 'plus'
+                          ? 'Plus Scholar'
+                          : 'Free · Upgrade'}
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -840,200 +1171,272 @@ export default function App() {
           </header>
 
           {/* ACTIVE WORKSPACE VIEW */}
-          {activeView === 'dashboard' && (
-            <DashboardView
-              profile={profile}
-              tasks={tasks}
-              scheduleBlocks={scheduleBlocks}
-              studyLogs={studyLogs}
-              todayWellness={todayWellness}
-              classmates={classmates}
-              publicPeers={publicPeers}
-              courses={courses}
-              assessments={assessments}
-              chapterProgress={chapterProgress}
-              boardProgress={boardProgress}
-              flashcards={flashcards}
-              adsEnabled={freeTierAdsEnabled}
-              onSwitchView={handleSelectView}
-              onCreateTask={(input) => runMutation(() => createTask(uid, input))}
-              onToggleTask={async (task) => {
-                const awarded = await runMutation(() => toggleTaskCompletion(uid, task, profile));
-                if (awarded) showToast('+25 XP Earned!');
-              }}
-              onDeleteTask={(taskId) => runMutation(() => deleteTask(uid, taskId))}
-              onAddWater={async () => {
-                const awarded = await runMutation(() =>
-                  updateTodayHydration(uid, profile, todayWellness?.waterCups ?? 0, 1)
-                );
-                if (awarded) showToast('+10 XP Hydration!');
-              }}
-              onLogFocusSession={async (input) => {
-                await runMutation(() => logFocusStudySession(uid, profile, input));
-                showToast(`+${input.xpReward} XP Deep Focus!`);
-              }}
-              onToggleScheduleComplete={(block) =>
-                runMutation(() => toggleScheduleBlockCompleted(uid, block.id, !block.completed))
-              }
-              onLiveStudyStatusChange={(subject, studying) =>
-                updateLiveStudyStatus(uid, subject, studying).catch(() => {})
-              }
-            />
-          )}
-
-          {activeView === 'pyqs' && (
-            <PreviousQuestionsView
-              profile={profile}
-              adsEnabled={freeTierAdsEnabled}
-              customPyqs={customPyqs}
-              onUpgradeToPlus={() => handleSelectView('plans')}
-              onCreateCustomPyq={async (input) => {
-                await runMutation(() => createCustomPyq(uid, input));
-                showToast('PYQ added to archive');
-              }}
-              onDeleteCustomPyq={(pyqId) => runMutation(() => deleteCustomPyq(uid, pyqId))}
-              onSaveAsMemoryCard={(pyq) => void handleSavePyqAsMemoryCard(pyq)}
-              onAskAiTutor={(prompt) => {
-                setActiveNoteContext(null);
-                setQueuedAiPrompt(prompt);
-                setAiDrawerOpen(true);
-              }}
-            />
-          )}
-
-          {activeView === 'progress' && (
-            <ProgressAnalyticsView
-              profile={profile}
-              studyLogs={studyLogs}
-              chapterProgress={chapterProgress}
-              boardProgress={boardProgress}
-              memoryNotes={memoryNotes}
-              customPyqs={customPyqs}
-              courses={courses}
-              assessments={assessments}
-              flashcards={flashcards}
-              classmates={classmates}
-              publicPeers={publicPeers}
-              adsEnabled={freeTierAdsEnabled}
-              onSwitchView={handleSelectView}
-              onUpsertChapterProgress={async (chapterId, status, accuracyPct, prevStatus) => {
-                const newlyMastered = await runMutation(() =>
-                  upsertChapterProgress(uid, profile, chapterId, status, accuracyPct, prevStatus)
-                );
-                if (newlyMastered) showToast('+20 XP Chapter Mastered!');
-              }}
-              onUpsertBoardProgress={async (chapterId, status, prevStatus) => {
-                const newlyMastered = await runMutation(() =>
-                  upsertBoardProgress(uid, profile, chapterId, status, prevStatus)
-                );
-                if (newlyMastered) showToast('+15 XP Board Chapter Mastered!');
-              }}
-              onCreateMemoryNote={async (input) => {
-                await runMutation(() => createMemoryNote(uid, input));
-                showToast('Memory rescue card saved');
-              }}
-              onToggleMemoryRescue={(noteId, nextVal) =>
-                runMutation(() => toggleMemoryNoteRescue(uid, noteId, nextVal))
-              }
-              onDeleteMemoryNote={(noteId) => runMutation(() => deleteMemoryNote(uid, noteId))}
-              onSeedStarterRescueNotes={async () => {
-                await runMutation(() => seedStarterMemoryNotes(uid));
-                showToast('Starter JEE rescue cards loaded');
-              }}
-              onCreateCustomPyq={async (input) => {
-                await runMutation(() => createCustomPyq(uid, input));
-                showToast('PYQ added to archive');
-              }}
-              onDeleteCustomPyq={(pyqId) => runMutation(() => deleteCustomPyq(uid, pyqId))}
-              onLoadDailyMock={(mockDate) => getOrCreateDailyMock(uid, mockDate)}
-              onCompleteDailyMock={async (correct, total) => {
-                await runMutation(() => awardUserXp(uid, profile, 50));
-                showToast(`+50 XP Daily Mock (${correct}/${total} correct)!`);
-              }}
-              onAskAiTutor={(prompt) => {
-                setActiveNoteContext(null);
-                setQueuedAiPrompt(prompt);
-                setAiDrawerOpen(true);
-              }}
-            />
-          )}
-
-          {activeView === 'friends' && (
-            <section className="space-y-5">
-              <div>
-                <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                  Classmates Leaderboard
-                </h2>
-                <p className="text-sm text-[var(--text-muted)] mt-1">
-                  Compare daily XP sprints, streaks, and live study sessions
-                </p>
+          {isTeacherWorkspace ? (
+            teacherVaultOpen ? (
+              <div className="space-y-4">
+                <button
+                  type="button"
+                  onClick={() => setTeacherVaultOpen(false)}
+                  className="subtle-surface px-4 py-2 rounded-full text-xs font-bold cursor-pointer"
+                >
+                  ← Back to Teacher Studio
+                </button>
+                <StudyResourcesView
+                  profile={profile}
+                  customResources={studyResources}
+                  onCreateResource={async (input) => {
+                    await runMutation(() => createStudyResource(uid, input));
+                    showToast('Official study source added');
+                  }}
+                  onDeleteResource={(id) => runMutation(() => deleteStudyResource(id))}
+                />
               </div>
-              <LeaderboardWidget
+            ) : (
+              <TeacherStudioView
                 profile={profile}
-                classmates={classmates}
-                publicPeers={publicPeers}
-                onAddClassmate={async (input) => {
-                  await runMutation(() => addClassmatePeer(uid, input));
-                  showToast('Friend added to Leaderboard');
-                }}
-                onRemoveClassmate={(peerId) => runMutation(() => removeClassmatePeer(uid, peerId))}
+                activeTab={activeTeacherTab}
+                onSelectTab={setActiveTeacherTab}
+                classrooms={teacherClassrooms}
+                members={teacherMembers}
+                lessons={teacherLessons}
+                onCreateClassroom={(input) => runMutation(() => createClassroom(profile, input))}
+                onDeleteClassroom={(cid) => runMutation(() => deleteClassroom(cid))}
+                onSaveLesson={(input, existingId) =>
+                  runMutation(() => saveTeacherLesson(profile, input, existingId))
+                }
+                onToggleLessonLive={(lessonId, nextLive) =>
+                  runMutation(() => toggleLessonLiveBoard(lessonId, nextLive))
+                }
+                onDeleteLesson={(lessonId) => runMutation(() => deleteTeacherLesson(lessonId))}
+                onAssignHomework={(classroom, memberUids, hw) =>
+                  runMutation(() => assignHomeworkToClassroom(profile, classroom, memberUids, hw))
+                }
+                onOpenStudyVault={() => setTeacherVaultOpen(true)}
+                onNotify={showToast}
               />
-            </section>
-          )}
+            )
+          ) : (
+            <>
+              {activeView === 'dashboard' && (
+                <DashboardView
+                  profile={profile}
+                  tasks={tasks}
+                  scheduleBlocks={scheduleBlocks}
+                  studyLogs={studyLogs}
+                  todayWellness={todayWellness}
+                  classmates={classmates}
+                  publicPeers={publicPeers}
+                  courses={courses}
+                  assessments={assessments}
+                  chapterProgress={chapterProgress}
+                  boardProgress={boardProgress}
+                  flashcards={flashcards}
+                  joinedClassrooms={joinedClassrooms}
+                  classroomLessons={classroomLessons}
+                  onJoinClassroom={async (code) => {
+                    const cls = await runMutation(() =>
+                      joinClassroomByCode(profile, code, studentMasteryStats)
+                    );
+                    showToast(`Joined ${cls.className}!`);
+                  }}
+                  onLeaveClassroom={async (classroomId) => {
+                    await runMutation(() => leaveClassroom(classroomId, uid));
+                    showToast('Left classroom');
+                  }}
+                  onSwitchView={handleSelectView}
+                  onCreateTask={(input) => runMutation(() => createTask(uid, input))}
+                  onToggleTask={async (task) => {
+                    const awarded = await runMutation(() => toggleTaskCompletion(uid, task, profile));
+                    if (awarded) showToast('+25 XP Earned!');
+                  }}
+                  onDeleteTask={(taskId) => runMutation(() => deleteTask(uid, taskId))}
+                  onAddWater={async () => {
+                    const awarded = await runMutation(() =>
+                      updateTodayHydration(uid, profile, todayWellness?.waterCups ?? 0, 1)
+                    );
+                    if (awarded) showToast('+10 XP Hydration!');
+                  }}
+                  onLogFocusSession={async (input) => {
+                    await runMutation(() => logFocusStudySession(uid, profile, input));
+                    showToast(`+${input.xpReward} XP Deep Focus!`);
+                  }}
+                  onToggleScheduleComplete={(block) =>
+                    runMutation(() => toggleScheduleBlockCompleted(uid, block.id, !block.completed))
+                  }
+                  onLiveStudyStatusChange={(subject, studying) =>
+                    updateLiveStudyStatus(uid, subject, studying).catch(() => {})
+                  }
+                />
+              )}
 
-          {activeView === 'flashcards' && (
-            <FlashcardsView
-              profile={profile}
-              decks={flashcardDecks}
-              cards={flashcards}
-              memoryNotes={memoryNotes}
-              onCreateDeck={(input) => runMutation(() => createFlashcardDeck(uid, input))}
-              onDeleteDeck={(deckId, cardIds) =>
-                runMutation(() => deleteFlashcardDeck(uid, deckId, cardIds))
-              }
-              onCreateCard={(input) => runMutation(() => createFlashcard(uid, input))}
-              onReviewCard={async (card, rating) => {
-                const res = await runMutation(() => reviewFlashcard(uid, profile, card, rating));
-                showToast(rating === 'easy' ? '+15 XP Recall Mastered!' : '+10 XP Card Reviewed!');
-                return res;
-              }}
-              onDeleteCard={(cardId) => runMutation(() => deleteFlashcard(uid, cardId))}
-              onCreateMemoryNote={async (input) => {
-                await runMutation(() => createMemoryNote(uid, input));
-                showToast('Memory card saved');
-              }}
-              onToggleMemoryRescue={(noteId, nextVal) =>
-                runMutation(() => toggleMemoryNoteRescue(uid, noteId, nextVal))
-              }
-              onDeleteMemoryNote={(noteId) => runMutation(() => deleteMemoryNote(uid, noteId))}
-              onSeedStarterRescueNotes={async () => {
-                await runMutation(() => seedStarterMemoryNotes(uid));
-                showToast('Starter JEE mnemonics loaded');
-              }}
-              onAskAiAboutCard={(prompt) => {
-                setActiveNoteContext(null);
-                setQueuedAiPrompt(prompt);
-                setAiDrawerOpen(true);
-              }}
-            />
-          )}
+              {activeView === 'pyqs' && (
+                <PreviousQuestionsView
+                  customPyqs={customPyqs}
+                  userPlan={profile.plan}
+                  isAdmin={profile.role === 'admin'}
+                  onRequestUpgrade={handleOpenUpgrade}
+                  onCreateCustomPyq={async (input) => {
+                    await runMutation(() => createCustomPyq(uid, input));
+                    showToast('PYQ added to archive');
+                  }}
+                  onDeleteCustomPyq={(pyqId) => runMutation(() => deleteCustomPyq(uid, pyqId))}
+                  onSaveAsMemoryCard={(pyq) => void handleSavePyqAsMemoryCard(pyq)}
+                  onAskAiTutor={(prompt) => {
+                    setActiveNoteContext(null);
+                    setQueuedAiPrompt(prompt);
+                    setAiDrawerOpen(true);
+                  }}
+                />
+              )}
 
-          {activeView === 'notes' && (
-            <NotesView
-              profile={profile}
-              notes={notes}
-              onCreateNote={(input) => runMutation(() => createSmartNote(uid, input))}
-              onUpdateNote={(noteId, updates) =>
-                runMutation(() => updateSmartNote(uid, noteId, updates))
-              }
-              onDeleteNote={(noteId) => runMutation(() => deleteSmartNote(uid, noteId))}
-              onOpenAiWithNote={(prompt, noteCtx) => {
-                setActiveNoteContext(noteCtx);
-                setQueuedAiPrompt(prompt);
-                setAiDrawerOpen(true);
-              }}
-            />
-          )}
+              {activeView === 'resources' && (
+                <StudyResourcesView
+                  profile={profile}
+                  customResources={studyResources}
+                  onCreateResource={async (input) => {
+                    await runMutation(() => createStudyResource(uid, input));
+                    showToast('Study resource published to Vault');
+                  }}
+                  onDeleteResource={(id) => runMutation(() => deleteStudyResource(id))}
+                />
+              )}
+
+              {activeView === 'progress' && (
+                <ProgressAnalyticsView
+                  profile={profile}
+                  isAdmin={profile.role === 'admin'}
+                  onRequestUpgrade={handleOpenUpgrade}
+                  studyLogs={studyLogs}
+                  chapterProgress={chapterProgress}
+                  boardProgress={boardProgress}
+                  memoryNotes={memoryNotes}
+                  customPyqs={customPyqs}
+                  courses={courses}
+                  assessments={assessments}
+                  flashcards={flashcards}
+                  classmates={classmates}
+                  publicPeers={publicPeers}
+                  onSwitchView={handleSelectView}
+                  onUpsertChapterProgress={async (chapterId, status, accuracyPct, prevStatus) => {
+                    const newlyMastered = await runMutation(() =>
+                      upsertChapterProgress(uid, profile, chapterId, status, accuracyPct, prevStatus)
+                    );
+                    if (newlyMastered) showToast('+20 XP Chapter Mastered!');
+                  }}
+                  onUpsertBoardProgress={async (chapterId, status, prevStatus) => {
+                    const newlyMastered = await runMutation(() =>
+                      upsertBoardProgress(uid, profile, chapterId, status, prevStatus)
+                    );
+                    if (newlyMastered) showToast('+15 XP Board Chapter Mastered!');
+                  }}
+                  onCreateMemoryNote={async (input) => {
+                    await runMutation(() => createMemoryNote(uid, input));
+                    showToast('Memory rescue card saved');
+                  }}
+                  onToggleMemoryRescue={(noteId, nextVal) =>
+                    runMutation(() => toggleMemoryNoteRescue(uid, noteId, nextVal))
+                  }
+                  onDeleteMemoryNote={(noteId) => runMutation(() => deleteMemoryNote(uid, noteId))}
+                  onSeedStarterRescueNotes={async () => {
+                    await runMutation(() => seedStarterMemoryNotes(uid));
+                    showToast('Starter JEE rescue cards loaded');
+                  }}
+                  onCreateCustomPyq={async (input) => {
+                    await runMutation(() => createCustomPyq(uid, input));
+                    showToast('PYQ added to archive');
+                  }}
+                  onDeleteCustomPyq={(pyqId) => runMutation(() => deleteCustomPyq(uid, pyqId))}
+                  onLoadDailyMock={(mockDate) => getOrCreateDailyMock(uid, mockDate)}
+                  onCompleteDailyMock={async (correct, total) => {
+                    await runMutation(() => awardUserXp(uid, profile, 50));
+                    showToast(`+50 XP Daily Mock (${correct}/${total} correct)!`);
+                  }}
+                  onAskAiTutor={(prompt) => {
+                    setActiveNoteContext(null);
+                    setQueuedAiPrompt(prompt);
+                    setAiDrawerOpen(true);
+                  }}
+                />
+              )}
+
+              {activeView === 'friends' && (
+                <section className="space-y-5">
+                  <div>
+                    <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                      Classmates Leaderboard
+                    </h2>
+                    <p className="text-sm text-[var(--text-muted)] mt-1">
+                      Compare daily XP sprints, streaks, and live study sessions
+                    </p>
+                  </div>
+                  <LeaderboardWidget
+                    profile={profile}
+                    classmates={classmates}
+                    publicPeers={publicPeers}
+                    onAddClassmate={async (input) => {
+                      await runMutation(() => addClassmatePeer(uid, input));
+                      showToast('Friend added to Leaderboard');
+                    }}
+                    onRemoveClassmate={(peerId) => runMutation(() => removeClassmatePeer(uid, peerId))}
+                  />
+                </section>
+              )}
+
+              {activeView === 'flashcards' && (
+                <FlashcardsView
+                  profile={profile}
+                  decks={flashcardDecks}
+                  cards={flashcards}
+                  memoryNotes={memoryNotes}
+                  onCreateDeck={(input) => runMutation(() => createFlashcardDeck(uid, input))}
+                  onDeleteDeck={(deckId, cardIds) =>
+                    runMutation(() => deleteFlashcardDeck(uid, deckId, cardIds))
+                  }
+                  onCreateCard={(input) => runMutation(() => createFlashcard(uid, input))}
+                  onReviewCard={async (card, rating) => {
+                    const res = await runMutation(() => reviewFlashcard(uid, profile, card, rating));
+                    showToast(rating === 'easy' ? '+15 XP Recall Mastered!' : '+10 XP Card Reviewed!');
+                    return res;
+                  }}
+                  onDeleteCard={(cardId) => runMutation(() => deleteFlashcard(uid, cardId))}
+                  onCreateMemoryNote={async (input) => {
+                    await runMutation(() => createMemoryNote(uid, input));
+                    showToast('Memory card saved');
+                  }}
+                  onToggleMemoryRescue={(noteId, nextVal) =>
+                    runMutation(() => toggleMemoryNoteRescue(uid, noteId, nextVal))
+                  }
+                  onDeleteMemoryNote={(noteId) => runMutation(() => deleteMemoryNote(uid, noteId))}
+                  onSeedStarterRescueNotes={async () => {
+                    await runMutation(() => seedStarterMemoryNotes(uid));
+                    showToast('Starter JEE mnemonics loaded');
+                  }}
+                  onAskAiAboutCard={(prompt) => {
+                    setActiveNoteContext(null);
+                    setQueuedAiPrompt(prompt);
+                    setAiDrawerOpen(true);
+                  }}
+                />
+              )}
+
+              {activeView === 'notes' && (
+                <NotesView
+                  profile={profile}
+                  isAdmin={profile.role === 'admin'}
+                  onRequestUpgrade={handleOpenUpgrade}
+                  notes={notes}
+                  onCreateNote={(input) => runMutation(() => createSmartNote(uid, input))}
+                  onUpdateNote={(noteId, updates) =>
+                    runMutation(() => updateSmartNote(uid, noteId, updates))
+                  }
+                  onDeleteNote={(noteId) => runMutation(() => deleteSmartNote(uid, noteId))}
+                  onOpenAiWithNote={(prompt, noteCtx) => {
+                    setActiveNoteContext(noteCtx);
+                    setQueuedAiPrompt(prompt);
+                    setAiDrawerOpen(true);
+                  }}
+                />
+              )}
 
           {activeView === 'planner' && (
             <PlannerView
@@ -1079,136 +1482,129 @@ export default function App() {
             />
           )}
 
-          {(activeView === 'jee' || activeView === 'ipe' || activeView === 'rescue') && (
-            <JeeHubView
-              key={`${activeView}-${viewResetNonce}`}
-              initialSubTab={
-                activeView === 'ipe'
-                  ? 'boards'
-                  : activeView === 'rescue'
-                    ? 'memory'
-                    : 'syllabus'
-              }
-              initialRescueOnly={activeView === 'rescue'}
-              profile={profile}
-              chapterProgress={chapterProgress}
-              boardProgress={boardProgress}
-              memoryNotes={memoryNotes}
-              customPyqs={customPyqs}
-              onUpsertChapterProgress={async (chapterId, status, accuracyPct, prevStatus) => {
-                const newlyMastered = await runMutation(() =>
-                  upsertChapterProgress(uid, profile, chapterId, status, accuracyPct, prevStatus)
-                );
-                if (newlyMastered) showToast('+20 XP Chapter Mastered!');
-              }}
-              onUpsertBoardProgress={async (chapterId, status, prevStatus) => {
-                const newlyMastered = await runMutation(() =>
-                  upsertBoardProgress(uid, profile, chapterId, status, prevStatus)
-                );
-                if (newlyMastered) showToast('+15 XP Board Chapter Mastered!');
-              }}
-              onCreateMemoryNote={async (input) => {
-                await runMutation(() => createMemoryNote(uid, input));
-                showToast('Memory rescue card saved');
-              }}
-              onToggleMemoryRescue={(noteId, nextVal) =>
-                runMutation(() => toggleMemoryNoteRescue(uid, noteId, nextVal))
-              }
-              onDeleteMemoryNote={(noteId) => runMutation(() => deleteMemoryNote(uid, noteId))}
-              onSeedStarterRescueNotes={async () => {
-                await runMutation(() => seedStarterMemoryNotes(uid));
-                showToast('Starter JEE rescue cards loaded');
-              }}
-              onCreateCustomPyq={async (input) => {
-                await runMutation(() => createCustomPyq(uid, input));
-                showToast('PYQ added to archive');
-              }}
-              onDeleteCustomPyq={(pyqId) => runMutation(() => deleteCustomPyq(uid, pyqId))}
-              onLoadDailyMock={(mockDate) => getOrCreateDailyMock(uid, mockDate)}
-              onCompleteDailyMock={async (correct, total) => {
-                await runMutation(() => awardUserXp(uid, profile, 50));
-                showToast(`+50 XP Daily Mock (${correct}/${total} correct)!`);
-              }}
-              onAskAiTutor={(prompt) => {
-                setActiveNoteContext(null);
-                setQueuedAiPrompt(prompt);
-                setAiDrawerOpen(true);
-              }}
-              adsEnabled={freeTierAdsEnabled}
-              onUpgradeToPlus={() => handleSelectView('plans')}
-            />
-          )}
+              {(activeView === 'jee' || activeView === 'ipe' || activeView === 'rescue') && (
+                <JeeHubView
+                  key={`${activeView}-${viewResetNonce}`}
+                  initialSubTab={
+                    activeView === 'ipe'
+                      ? 'boards'
+                      : activeView === 'rescue'
+                        ? 'memory'
+                        : 'syllabus'
+                  }
+                  initialRescueOnly={activeView === 'rescue'}
+                  profile={profile}
+                  isAdmin={profile.role === 'admin'}
+                  onRequestUpgrade={handleOpenUpgrade}
+                  chapterProgress={chapterProgress}
+                  boardProgress={boardProgress}
+                  memoryNotes={memoryNotes}
+                  customPyqs={customPyqs}
+                  onUpsertChapterProgress={async (chapterId, status, accuracyPct, prevStatus) => {
+                    const newlyMastered = await runMutation(() =>
+                      upsertChapterProgress(uid, profile, chapterId, status, accuracyPct, prevStatus)
+                    );
+                    if (newlyMastered) showToast('+20 XP Chapter Mastered!');
+                  }}
+                  onUpsertBoardProgress={async (chapterId, status, prevStatus) => {
+                    const newlyMastered = await runMutation(() =>
+                      upsertBoardProgress(uid, profile, chapterId, status, prevStatus)
+                    );
+                    if (newlyMastered) showToast('+15 XP Board Chapter Mastered!');
+                  }}
+                  onCreateMemoryNote={async (input) => {
+                    await runMutation(() => createMemoryNote(uid, input));
+                    showToast('Memory rescue card saved');
+                  }}
+                  onToggleMemoryRescue={(noteId, nextVal) =>
+                    runMutation(() => toggleMemoryNoteRescue(uid, noteId, nextVal))
+                  }
+                  onDeleteMemoryNote={(noteId) => runMutation(() => deleteMemoryNote(uid, noteId))}
+                  onSeedStarterRescueNotes={async () => {
+                    await runMutation(() => seedStarterMemoryNotes(uid));
+                    showToast('Starter JEE rescue cards loaded');
+                  }}
+                  onCreateCustomPyq={async (input) => {
+                    await runMutation(() => createCustomPyq(uid, input));
+                    showToast('PYQ added to archive');
+                  }}
+                  onDeleteCustomPyq={(pyqId) => runMutation(() => deleteCustomPyq(uid, pyqId))}
+                  onLoadDailyMock={(mockDate) => getOrCreateDailyMock(uid, mockDate)}
+                  onCompleteDailyMock={async (correct, total) => {
+                    await runMutation(() => awardUserXp(uid, profile, 50));
+                    showToast(`+50 XP Daily Mock (${correct}/${total} correct)!`);
+                  }}
+                  onAskAiTutor={(prompt) => {
+                    setActiveNoteContext(null);
+                    setQueuedAiPrompt(prompt);
+                    setAiDrawerOpen(true);
+                  }}
+                />
+              )}
 
-          {activeView === 'grades' && (
-            <GradesGpaView
-              profile={profile}
-              courses={courses}
-              assessments={assessments}
-              onCreateCourse={async (input) => {
-                const id = await runMutation(() => createCourseGrade(uid, input));
-                showToast('Course added to GPA tracker');
-                return id;
-              }}
-              onUpdateCourse={async (courseId, updates) => {
-                await runMutation(() => updateCourseGrade(uid, courseId, updates));
-                showToast('Course updated');
-              }}
-              onDeleteCourse={async (courseId, assessmentIds) => {
-                await runMutation(() => deleteCourseGrade(uid, courseId, assessmentIds));
-                showToast('Course removed');
-              }}
-              onCreateAssessment={async (input) => {
-                await runMutation(() => createGradeAssessment(uid, profile, input));
-                showToast('+15 XP Score Logged!');
-              }}
-              onDeleteAssessment={async (assessmentId) => {
-                await runMutation(() => deleteGradeAssessment(uid, assessmentId));
-                showToast('Score removed');
-              }}
-              onSeedSamples={async () => {
-                await runMutation(() => seedSampleCoursesAndAssessments(uid));
-                showToast('Sample semester courses loaded');
-              }}
-              onAskAiTutor={(prompt) => {
-                setActiveNoteContext(null);
-                setQueuedAiPrompt(prompt);
-                setAiDrawerOpen(true);
-              }}
-            />
-          )}
+              {activeView === 'grades' && (
+                <GradesGpaView
+                  profile={profile}
+                  courses={courses}
+                  assessments={assessments}
+                  onCreateCourse={async (input) => {
+                    const id = await runMutation(() => createCourseGrade(uid, input));
+                    showToast('Course added to GPA tracker');
+                    return id;
+                  }}
+                  onUpdateCourse={async (courseId, updates) => {
+                    await runMutation(() => updateCourseGrade(uid, courseId, updates));
+                    showToast('Course updated');
+                  }}
+                  onDeleteCourse={async (courseId, assessmentIds) => {
+                    await runMutation(() => deleteCourseGrade(uid, courseId, assessmentIds));
+                    showToast('Course removed');
+                  }}
+                  onCreateAssessment={async (input) => {
+                    await runMutation(() => createGradeAssessment(uid, profile, input));
+                    showToast('+15 XP Score Logged!');
+                  }}
+                  onDeleteAssessment={async (assessmentId) => {
+                    await runMutation(() => deleteGradeAssessment(uid, assessmentId));
+                    showToast('Score removed');
+                  }}
+                  onSeedSamples={async () => {
+                    await runMutation(() => seedSampleCoursesAndAssessments(uid));
+                    showToast('Sample semester courses loaded');
+                  }}
+                  onAskAiTutor={(prompt) => {
+                    setActiveNoteContext(null);
+                    setQueuedAiPrompt(prompt);
+                    setAiDrawerOpen(true);
+                  }}
+                />
+              )}
 
-          {activeView === 'plans' && (
-            <SubscriptionPlansView
-              profile={profile}
-              userPayments={userPayments}
-              onOpenProfile={() => setProfileModalOpen(true)}
-              onSwitchView={handleSelectView}
-              onCompleteCheckout={async (input) => {
-                const receipt = await runMutation(() =>
-                  completeSubscriptionPayment(uid, profile.displayName, input)
-                );
-                showToast(
-                  `Welcome to ${input.planPurchased === 'pro' ? 'Pro Scholar' : 'Plus Scholar'}!`
-                );
-                return receipt;
-              }}
-            />
-          )}
+              {activeView === 'plans' && (
+                <SubscriptionPlansView
+                  profile={profile}
+                  paymentSettings={paymentSettings}
+                  userPayments={userPayments}
+                  onOpenProfile={() => setProfileModalOpen(true)}
+                  onSwitchView={handleSelectView}
+                  onSubmitUpiPayment={async (input) => {
+                    const receipt = await runMutation(() =>
+                      submitUpiPaymentForApproval(uid, profile, user?.email ?? null, input)
+                    );
+                    showToast('UPI UTR submitted! Pending Admin Verification.');
+                    return receipt;
+                  }}
+                />
+              )}
 
-          {activeView === 'admin' && profile.role === 'admin' && (
-            <AdminView
-              currentUser={profile}
-              freeTierAdsEnabled={freeTierAdsEnabled}
-              onToggleFreeTierAds={async (nextEnabled) => {
-                await runMutation(() => updateMonetizationConfig(uid, nextEnabled));
-                showToast(
-                  nextEnabled
-                    ? 'Free-Tier ads enabled globally'
-                    : 'All ads paused globally'
-                );
-              }}
-              onNotify={showToast}
-            />
+              {activeView === 'admin' && profile.role === 'admin' && (
+                <AdminView
+                  currentUser={profile}
+                  paymentSettings={paymentSettings}
+                  onNotify={showToast}
+                />
+              )}
+            </>
           )}
         </main>
       </div>
@@ -1306,101 +1702,144 @@ export default function App() {
         </div>
       )}
 
-      {/* DEDICATED 5-BUTTON WHITE BOTTOM NAVIGATION DOCK: Home | JEE | + Add | IPE | More */}
-      <nav
-        aria-label="Primary bottom navigation"
-        className="fixed bottom-0 left-0 right-0 md:bottom-4 md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-lg md:rounded-3xl md:border md:border-[var(--border-glass)] z-40 bottom-dock px-2 py-1.5 grid grid-cols-5 items-center"
-      >
-        <button
-          type="button"
-          onClick={() => handleSelectView('dashboard')}
-          className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-[44px] cursor-pointer transition ${
-            activeView === 'dashboard'
-              ? 'text-[#7C5CFA] font-bold'
-              : 'text-[var(--text-muted)] font-medium hover:text-[var(--text-main)]'
-          }`}
+      {/* TAILORED BOTTOM NAVIGATION DOCK: 4-Tab Teacher Dock OR 5-Button Student Dock */}
+      {isTeacherWorkspace ? (
+        <nav
+          aria-label="Teacher studio bottom navigation"
+          className="fixed bottom-0 left-0 right-0 md:bottom-4 md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-lg md:rounded-3xl md:border md:border-[var(--border-glass)] z-40 bottom-dock px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:py-1.5 grid grid-cols-4 items-center"
         >
-          <span
-            className={`px-3 py-1 rounded-full transition ${
-              activeView === 'dashboard' ? 'bg-[#7C5CFA] text-white shadow-sm' : ''
+          {(
+            [
+              { id: 'classes', label: 'Classes', icon: Users },
+              { id: 'builder', label: 'Lesson Builder', icon: BookOpen },
+              { id: 'live', label: 'Live Board', icon: Presentation },
+              { id: 'assign', label: 'Assign & Review', icon: ClipboardCheck },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = !teacherVaultOpen && activeTeacherTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setTeacherVaultOpen(false);
+                  setActiveTeacherTab(item.id);
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-[44px] cursor-pointer transition ${
+                  active
+                    ? 'text-[#7C5CFA] font-bold'
+                    : 'text-[var(--text-muted)] font-medium hover:text-[var(--text-main)]'
+                }`}
+              >
+                <span
+                  className={`px-3 py-1 rounded-full transition ${
+                    active ? 'bg-[#7C5CFA] text-white shadow-sm' : ''
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                </span>
+                <span className="text-[11px] truncate max-w-full px-1">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      ) : (
+        <nav
+          aria-label="Primary bottom navigation"
+          className="fixed bottom-0 left-0 right-0 md:bottom-4 md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-lg md:rounded-3xl md:border md:border-[var(--border-glass)] z-40 bottom-dock px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:py-1.5 grid grid-cols-5 items-center"
+        >
+          <button
+            type="button"
+            onClick={() => handleSelectView('dashboard')}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-[44px] cursor-pointer transition ${
+              activeView === 'dashboard'
+                ? 'text-[#7C5CFA] font-bold'
+                : 'text-[var(--text-muted)] font-medium hover:text-[var(--text-main)]'
             }`}
           >
-            <Home className="w-4 h-4" />
-          </span>
-          <span className="text-[11px]">Home</span>
-        </button>
+            <span
+              className={`px-3 py-1 rounded-full transition ${
+                activeView === 'dashboard' ? 'bg-[#7C5CFA] text-white shadow-sm' : ''
+              }`}
+            >
+              <Home className="w-4 h-4" />
+            </span>
+            <span className="text-[11px]">Home</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => handleSelectView('jee')}
-          className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-[44px] cursor-pointer transition ${
-            activeView === 'jee'
-              ? 'text-[#7C5CFA] font-bold'
-              : 'text-[var(--text-muted)] font-medium hover:text-[var(--text-main)]'
-          }`}
-        >
-          <span
-            className={`px-3 py-1 rounded-full transition ${
-              activeView === 'jee' ? 'bg-[#7C5CFA] text-white shadow-sm' : ''
+          <button
+            type="button"
+            onClick={() => handleSelectView('jee')}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-[44px] cursor-pointer transition ${
+              activeView === 'jee'
+                ? 'text-[#7C5CFA] font-bold'
+                : 'text-[var(--text-muted)] font-medium hover:text-[var(--text-main)]'
             }`}
           >
-            <GraduationCap className="w-4 h-4" />
-          </span>
-          <span className="text-[11px]">JEE</span>
-        </button>
+            <span
+              className={`px-3 py-1 rounded-full transition ${
+                activeView === 'jee' ? 'bg-[#7C5CFA] text-white shadow-sm' : ''
+              }`}
+            >
+              <GraduationCap className="w-4 h-4" />
+            </span>
+            <span className="text-[11px]">JEE</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setQuickAddOpen(true)}
-          aria-label="Quick Add"
-          className="flex flex-col items-center justify-center gap-0.5 py-0.5 min-h-[44px] cursor-pointer"
-        >
-          <span className="w-11 h-11 -mt-5 rounded-full aura-violet-banner text-white ring-4 ring-white dark:ring-[#121626] flex items-center justify-center shadow-lg hover:scale-105 transition">
-            <Plus className="w-5 h-5" />
-          </span>
-          <span className="text-[10px] font-bold text-[#6344F5] dark:text-violet-300">Add</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setQuickAddOpen(true)}
+            aria-label="Quick Add"
+            className="flex flex-col items-center justify-center gap-0.5 py-0.5 min-h-[44px] cursor-pointer"
+          >
+            <span className="w-11 h-11 -mt-5 rounded-full aura-violet-banner text-white ring-4 ring-white dark:ring-[#121626] flex items-center justify-center shadow-lg hover:scale-105 transition">
+              <Plus className="w-5 h-5" />
+            </span>
+            <span className="text-[10px] font-bold text-[#6344F5] dark:text-violet-300">Add</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => handleSelectView('ipe')}
-          className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-[44px] cursor-pointer transition ${
-            activeView === 'ipe'
-              ? 'text-[#7C5CFA] font-bold'
-              : 'text-[var(--text-muted)] font-medium hover:text-[var(--text-main)]'
-          }`}
-        >
-          <span
-            className={`px-3 py-1 rounded-full transition ${
-              activeView === 'ipe' ? 'bg-[#7C5CFA] text-white shadow-sm' : ''
+          <button
+            type="button"
+            onClick={() => handleSelectView('ipe')}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-[44px] cursor-pointer transition ${
+              activeView === 'ipe'
+                ? 'text-[#7C5CFA] font-bold'
+                : 'text-[var(--text-muted)] font-medium hover:text-[var(--text-main)]'
             }`}
           >
-            <BookOpen className="w-4 h-4" />
-          </span>
-          <span className="text-[11px]">IPE</span>
-        </button>
+            <span
+              className={`px-3 py-1 rounded-full transition ${
+                activeView === 'ipe' ? 'bg-[#7C5CFA] text-white shadow-sm' : ''
+              }`}
+            >
+              <BookOpen className="w-4 h-4" />
+            </span>
+            <span className="text-[11px]">IPE</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(true)}
-          className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-[44px] cursor-pointer transition ${
-            mobileMenuOpen || !['dashboard', 'jee', 'ipe'].includes(activeView)
-              ? 'text-[#7C5CFA] font-bold'
-              : 'text-[var(--text-muted)] font-medium hover:text-[var(--text-main)]'
-          }`}
-        >
-          <span
-            className={`px-3 py-1 rounded-full transition ${
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-[44px] cursor-pointer transition ${
               mobileMenuOpen || !['dashboard', 'jee', 'ipe'].includes(activeView)
-                ? 'bg-[#7C5CFA] text-white shadow-sm'
-                : ''
+                ? 'text-[#7C5CFA] font-bold'
+                : 'text-[var(--text-muted)] font-medium hover:text-[var(--text-main)]'
             }`}
           >
-            <Menu className="w-4 h-4" />
-          </span>
-          <span className="text-[11px]">More</span>
-        </button>
-      </nav>
+            <span
+              className={`px-3 py-1 rounded-full transition ${
+                mobileMenuOpen || !['dashboard', 'jee', 'ipe'].includes(activeView)
+                  ? 'bg-[#7C5CFA] text-white shadow-sm'
+                  : ''
+              }`}
+            >
+              <Menu className="w-4 h-4" />
+            </span>
+            <span className="text-[11px]">More</span>
+          </button>
+        </nav>
+      )}
 
       {/* QUICK ADD MODAL */}
       <QuickAddModal
@@ -1423,9 +1862,23 @@ export default function App() {
         onOpenAi={() => setAiDrawerOpen(true)}
       />
 
+      {/* ROLE SELECTION & ACADEMIC ONBOARDING MODAL (Post-Login New Users) */}
+      <OnboardingModal
+        open={profile.onboardingDone === false && profile.role !== 'admin'}
+        profile={profile}
+        onComplete={async (updates) => {
+          await runMutation(() => completeUserOnboarding(uid, profile, updates));
+          showToast(
+            updates.role === 'teacher'
+              ? 'Welcome to Teacher Studio!'
+              : 'Your Study OS workspace is ready!'
+          );
+        }}
+      />
+
       {/* WELCOME / ONBOARDING TOUR MODAL */}
       <WelcomeTourModal
-        open={welcomeTourOpen}
+        open={welcomeTourOpen && profile.onboardingDone !== false}
         displayName={profile.displayName}
         onComplete={handleCompleteWelcomeTour}
       />
@@ -1435,10 +1888,29 @@ export default function App() {
         open={aiDrawerOpen}
         onClose={() => setAiDrawerOpen(false)}
         profile={profile}
+        onRequestUpgrade={handleOpenUpgrade}
         activeNoteContext={activeNoteContext}
         onClearNoteContext={() => setActiveNoteContext(null)}
         queuedPrompt={queuedAiPrompt}
         onConsumeQueuedPrompt={() => setQueuedAiPrompt(null)}
+      />
+
+      {/* STUDENT UPGRADE MODAL (Free / Plus ₹49 / Pro ₹99 + UPI QR & UTR Submission) */}
+      <UpgradeModal
+        open={upgradeModalOpen}
+        onClose={() => setUpgradeModalOpen(false)}
+        profile={profile}
+        paymentSettings={paymentSettings}
+        userPayments={userPayments}
+        initialTier={upgradeInitialTier}
+        lockedFeatureLabel={upgradeLockedFeature}
+        onSubmitUpiPayment={async (input) => {
+          const receipt = await runMutation(() =>
+            submitUpiPaymentForApproval(uid, profile, user?.email ?? null, input)
+          );
+          showToast('UTR submitted! Pending Admin Verification.');
+          return receipt;
+        }}
       />
 
       {/* PROFILE & PRESET SETTINGS MODAL */}
@@ -1447,11 +1919,31 @@ export default function App() {
         onClose={() => setProfileModalOpen(false)}
         profile={profile}
         userEmail={user?.email ?? null}
+        userPayments={userPayments}
         theme={theme}
+        teacherPreview={teacherPreview}
+        onToggleTeacherPreview={() => {
+          setTeacherPreview((v) => !v);
+          setTeacherVaultOpen(false);
+        }}
+        onSwitchWorkspaceRole={async (nextRole) => {
+          await runMutation(() => switchStudentTeacherRole(uid, nextRole));
+          showToast(
+            nextRole === 'teacher'
+              ? 'Switched to Teacher Studio'
+              : 'Switched to Student Study OS'
+          );
+        }}
         onSwitchTheme={handleThemeSwitch}
         onOpenWelcomeTour={() => setWelcomeTourOpen(true)}
+        onOpenUpgrade={handleOpenUpgrade}
         onOpenAdmin={
-          profile.role === 'admin' ? () => handleSelectView('admin') : undefined
+          profile.role === 'admin'
+            ? () => {
+                setTeacherPreview(false);
+                handleSelectView('admin');
+              }
+            : undefined
         }
         onSaveProfile={async (updates) => {
           await runMutation(() => updateUserProfileSettings(uid, updates));

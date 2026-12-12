@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Check,
+  CheckCircle2,
   Copy,
+  Lock,
   Pin,
   Plus,
   Save,
@@ -9,16 +12,27 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import type { ActiveNoteContext, SmartNote, UserProfile } from '../types';
+import {
+  MISTAKE_ERROR_TAGS,
+  type ActiveNoteContext,
+  type PaidPlanTier,
+  type SmartNote,
+  type UserProfile,
+} from '../types';
 
 interface NotesViewProps {
   profile: UserProfile;
+  isAdmin?: boolean;
+  onRequestUpgrade?: (tier: PaidPlanTier, featureLabel: string) => void;
   notes: SmartNote[];
   onCreateNote: (input: {
     title: string;
     subject: string;
     content: string;
     formulaSnippet: string;
+    isMistake?: boolean;
+    errorReason?: string;
+    isResolved?: boolean;
   }) => Promise<string>;
   onUpdateNote: (
     noteId: string,
@@ -28,6 +42,9 @@ interface NotesViewProps {
       content: string;
       formulaSnippet: string;
       pinned: boolean;
+      isMistake?: boolean;
+      errorReason?: string;
+      isResolved?: boolean;
     }
   ) => Promise<void>;
   onDeleteNote: (noteId: string) => Promise<void>;
@@ -36,15 +53,19 @@ interface NotesViewProps {
 
 export function NotesView({
   profile,
+  isAdmin = false,
+  onRequestUpgrade,
   notes,
   onCreateNote,
   onUpdateNote,
   onDeleteNote,
   onOpenAiWithNote,
 }: NotesViewProps) {
+  const hasPlusAccess = isAdmin || profile.plan === 'plus' || profile.plan === 'pro';
   const subjects = profile.subjects.length > 0 ? profile.subjects : ['Physics', 'Maths', 'Chemistry'];
 
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
+  const [mistakeOnly, setMistakeOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>(notes[0]?.id ?? '');
 
@@ -54,6 +75,9 @@ export function NotesView({
   const [draftFormula, setDraftFormula] = useState('');
   const [draftContent, setDraftContent] = useState('');
   const [draftPinned, setDraftPinned] = useState(false);
+  const [draftIsMistake, setDraftIsMistake] = useState(false);
+  const [draftErrorReason, setDraftErrorReason] = useState<string>(MISTAKE_ERROR_TAGS[0]);
+  const [draftIsResolved, setDraftIsResolved] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'dirty' | 'saving' | 'saved'>('idle');
   const [copiedFormula, setCopiedFormula] = useState(false);
 
@@ -62,6 +86,7 @@ export function NotesView({
   const filteredNotes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return notes.filter((n) => {
+      if (mistakeOnly && !n.isMistake) return false;
       if (subjectFilter !== 'all' && n.subject.toLowerCase() !== subjectFilter.toLowerCase()) {
         return false;
       }
@@ -72,7 +97,7 @@ export function NotesView({
         n.formulaSnippet.toLowerCase().includes(q)
       );
     });
-  }, [notes, subjectFilter, searchQuery]);
+  }, [notes, subjectFilter, mistakeOnly, searchQuery]);
 
   const activeNote = notes.find((n) => n.id === selectedId) ?? null;
 
@@ -93,6 +118,9 @@ export function NotesView({
     setDraftFormula(activeNote.formulaSnippet);
     setDraftContent(activeNote.content);
     setDraftPinned(activeNote.pinned);
+    setDraftIsMistake(Boolean(activeNote.isMistake));
+    setDraftErrorReason(activeNote.errorReason || MISTAKE_ERROR_TAGS[0]);
+    setDraftIsResolved(Boolean(activeNote.isResolved));
     setSaveState('idle');
   }, [activeNote?.id]);
 
@@ -104,6 +132,9 @@ export function NotesView({
       content: string;
       formulaSnippet: string;
       pinned: boolean;
+      isMistake?: boolean;
+      errorReason?: string;
+      isResolved?: boolean;
     }
   ) => {
     setSaveState('saving');
@@ -115,15 +146,36 @@ export function NotesView({
     }
   };
 
-  const scheduleSave = (
-    next: {
-      title: string;
-      subject: string;
-      content: string;
-      formulaSnippet: string;
-      pinned: boolean;
-    }
-  ) => {
+  const buildCurrentPayload = (overrides?: Partial<{
+    title: string;
+    subject: string;
+    content: string;
+    formulaSnippet: string;
+    pinned: boolean;
+    isMistake: boolean;
+    errorReason: string;
+    isResolved: boolean;
+  }>) => ({
+    title: overrides?.title ?? draftTitle,
+    subject: overrides?.subject ?? draftSubject,
+    content: overrides?.content ?? draftContent,
+    formulaSnippet: overrides?.formulaSnippet ?? draftFormula,
+    pinned: overrides?.pinned ?? draftPinned,
+    isMistake: overrides?.isMistake ?? draftIsMistake,
+    errorReason: overrides?.errorReason ?? draftErrorReason,
+    isResolved: overrides?.isResolved ?? draftIsResolved,
+  });
+
+  const scheduleSave = (next: {
+    title: string;
+    subject: string;
+    content: string;
+    formulaSnippet: string;
+    pinned: boolean;
+    isMistake?: boolean;
+    errorReason?: string;
+    isResolved?: boolean;
+  }) => {
     if (!activeNote) return;
     setSaveState('dirty');
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
@@ -151,10 +203,13 @@ export function NotesView({
   const handleNewNote = async () => {
     const defaultSub = subjectFilter === 'all' ? subjects[0] : subjectFilter;
     const newId = await onCreateNote({
-      title: 'Untitled Formula Note',
+      title: mistakeOnly ? 'Mistake Log' : 'Untitled Formula Note',
       subject: defaultSub,
       formulaSnippet: '',
       content: '',
+      isMistake: mistakeOnly && hasPlusAccess,
+      errorReason: mistakeOnly && hasPlusAccess ? MISTAKE_ERROR_TAGS[0] : undefined,
+      isResolved: false,
     });
     setSelectedId(newId);
   };
@@ -203,18 +258,43 @@ export function NotesView({
           />
         </div>
 
-        {/* Subject Filter Bar */}
+        {/* Subject + Mistake Vault Filter Bar */}
         <div className="flex flex-wrap gap-1.5 text-xs">
           <button
             type="button"
-            onClick={() => setSubjectFilter('all')}
+            onClick={() => {
+              setSubjectFilter('all');
+              setMistakeOnly(false);
+            }}
             className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer whitespace-nowrap ${
-              subjectFilter === 'all'
+              subjectFilter === 'all' && !mistakeOnly
                 ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
                 : 'subtle-surface text-[var(--text-muted)]'
             }`}
           >
             All
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!hasPlusAccess && onRequestUpgrade) {
+                onRequestUpgrade('plus', 'Mistake Vault & AI Retest');
+                return;
+              }
+              setMistakeOnly((prev) => !prev);
+            }}
+            className={`px-2.5 py-1 rounded-lg font-semibold inline-flex items-center gap-1 transition cursor-pointer whitespace-nowrap ${
+              mistakeOnly
+                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                : 'subtle-surface text-[var(--text-muted)]'
+            }`}
+          >
+            {hasPlusAccess ? (
+              <AlertCircle className="w-3 h-3" />
+            ) : (
+              <Lock className="w-3 h-3 text-[#7C5CFA]" />
+            )}
+            Mistake Vault
           </button>
           {subjects.map((sub) => (
             <button
@@ -255,6 +335,11 @@ export function NotesView({
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-[var(--accent-text)]">
                       {note.subject}
+                      {note.isMistake && (
+                        <span className="ml-1.5 text-rose-600 dark:text-rose-400">
+                          · {note.isResolved ? 'Resolved' : 'Mistake'}
+                        </span>
+                      )}
                     </span>
                     {note.pinned && <Pin className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />}
                   </div>
@@ -294,13 +379,7 @@ export function NotesView({
                   onChange={(e) => {
                     const nextSub = e.target.value;
                     setDraftSubject(nextSub);
-                    scheduleSave({
-                      title: draftTitle,
-                      subject: nextSub,
-                      content: draftContent,
-                      formulaSnippet: draftFormula,
-                      pinned: draftPinned,
-                    });
+                    scheduleSave(buildCurrentPayload({ subject: nextSub }));
                   }}
                   className="life-input px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer"
                 >
@@ -327,13 +406,7 @@ export function NotesView({
                   onClick={() => {
                     const nextPinned = !draftPinned;
                     setDraftPinned(nextPinned);
-                    void persistDraft(activeNote.id, {
-                      title: draftTitle,
-                      subject: draftSubject,
-                      content: draftContent,
-                      formulaSnippet: draftFormula,
-                      pinned: nextPinned,
-                    });
+                    void persistDraft(activeNote.id, buildCurrentPayload({ pinned: nextPinned }));
                   }}
                   className={`p-2 rounded-xl subtle-surface transition cursor-pointer ${
                     draftPinned ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--text-muted)]'
@@ -345,15 +418,7 @@ export function NotesView({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    void persistDraft(activeNote.id, {
-                      title: draftTitle,
-                      subject: draftSubject,
-                      content: draftContent,
-                      formulaSnippet: draftFormula,
-                      pinned: draftPinned,
-                    })
-                  }
+                  onClick={() => void persistDraft(activeNote.id, buildCurrentPayload())}
                   className="px-3 py-2 rounded-xl subtle-surface text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Save className="w-3.5 h-3.5" />
@@ -379,17 +444,112 @@ export function NotesView({
               onChange={(e) => {
                 const nextTitle = e.target.value;
                 setDraftTitle(nextTitle);
-                scheduleSave({
-                  title: nextTitle,
-                  subject: draftSubject,
-                  content: draftContent,
-                  formulaSnippet: draftFormula,
-                  pinned: draftPinned,
-                });
+                scheduleSave(buildCurrentPayload({ title: nextTitle }));
               }}
               placeholder="Note title..."
               className="bg-transparent text-xl font-extrabold tracking-tight w-full focus:outline-none"
             />
+
+            {/* Mistake Vault Bar (Plus Tier) */}
+            <div className="subtle-surface rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!hasPlusAccess && onRequestUpgrade) {
+                      onRequestUpgrade('plus', 'Mistake Vault & AI Retest');
+                      return;
+                    }
+                    const nextVal = !draftIsMistake;
+                    setDraftIsMistake(nextVal);
+                    void persistDraft(
+                      activeNote.id,
+                      buildCurrentPayload({
+                        isMistake: nextVal,
+                        errorReason: nextVal ? draftErrorReason : '',
+                        isResolved: nextVal ? draftIsResolved : false,
+                      })
+                    );
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                    draftIsMistake
+                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                      : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  {!hasPlusAccess ? (
+                    <Lock className="w-3.5 h-3.5 text-[#7C5CFA]" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5" />
+                  )}
+                  {draftIsMistake ? 'Logged in Mistake Vault' : 'Log in Mistake Vault'}
+                </button>
+
+                {hasPlusAccess && draftIsMistake && (
+                  <select
+                    aria-label="Mistake reason"
+                    value={draftErrorReason}
+                    onChange={(e) => {
+                      const nextReason = e.target.value;
+                      setDraftErrorReason(nextReason);
+                      void persistDraft(
+                        activeNote.id,
+                        buildCurrentPayload({ isMistake: true, errorReason: nextReason })
+                      );
+                    }}
+                    className="life-input px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer"
+                  >
+                    {MISTAKE_ERROR_TAGS.map((tag) => (
+                      <option key={tag} value={tag}>
+                        {tag}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              {hasPlusAccess && draftIsMistake && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextRes = !draftIsResolved;
+                      setDraftIsResolved(nextRes);
+                      void persistDraft(
+                        activeNote.id,
+                        buildCurrentPayload({ isMistake: true, isResolved: nextRes })
+                      );
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                      draftIsResolved
+                        ? 'bg-[#E8F8EE] dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-[var(--bg-surface)] text-[var(--text-main)]'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {draftIsResolved ? 'Resolved' : 'Mark Resolved'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenAiWithNote(
+                        `Give me a fresh 1-question AI Retest to verify I fixed my "${draftErrorReason}" mistake in "${draftTitle}".`,
+                        {
+                          title: draftTitle,
+                          subject: draftSubject,
+                          content: draftContent,
+                          formulaSnippet: draftFormula,
+                        }
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-xl bg-[#F3EEFF] dark:bg-violet-500/20 text-[#6344F5] dark:text-violet-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    AI Retest
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* Formula Callout Bar */}
             <div className="subtle-surface rounded-2xl p-4 space-y-2">
@@ -413,13 +573,7 @@ export function NotesView({
                 onChange={(e) => {
                   const nextFormula = e.target.value;
                   setDraftFormula(nextFormula);
-                  scheduleSave({
-                    title: draftTitle,
-                    subject: draftSubject,
-                    content: draftContent,
-                    formulaSnippet: nextFormula,
-                    pinned: draftPinned,
-                  });
+                  scheduleSave(buildCurrentPayload({ formulaSnippet: nextFormula }));
                 }}
                 placeholder="e.g., I = I_cm + Md²  |  τ = r × F"
                 className="life-input font-mono-num w-full px-3.5 py-2.5 rounded-xl text-sm"
@@ -432,19 +586,13 @@ export function NotesView({
                 Concept Notes &amp; Exam Traps
               </label>
               <textarea
-                rows={11}
+                rows={10}
                 maxLength={12000}
                 value={draftContent}
                 onChange={(e) => {
                   const nextContent = e.target.value;
                   setDraftContent(nextContent);
-                  scheduleSave({
-                    title: draftTitle,
-                    subject: draftSubject,
-                    content: nextContent,
-                    formulaSnippet: draftFormula,
-                    pinned: draftPinned,
-                  });
+                  scheduleSave(buildCurrentPayload({ content: nextContent }));
                 }}
                 placeholder="Write derivations, key theorems, solved numericals, or exceptions..."
                 className="life-input w-full px-4 py-3.5 rounded-2xl text-sm leading-relaxed resize-y"
@@ -454,7 +602,7 @@ export function NotesView({
             {/* AI Co-Pilot Bridge */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-glass)]">
               <p className="text-xs text-[var(--text-muted)]">
-                Send this note directly to your Gemini AI Study Co-Pilot
+                Send this note directly to your AI Study Co-Pilot
               </p>
               <div className="flex gap-2">
                 <button

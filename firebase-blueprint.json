@@ -7,9 +7,15 @@
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "minLength": 0, "maxLength": 120 },
         "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
         "examTarget": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "role": { "type": "string", "enum": ["student", "admin"] },
+        "stateName": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "board": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "classLevel": { "type": "string", "enum": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] },
+        "stream": { "type": "string", "enum": ["MPC", "BiPC", "Commerce"] },
+        "onboardingDone": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["student", "teacher", "admin"] },
         "plan": { "type": "string", "enum": ["free", "plus", "pro"] },
         "activeSubject": { "type": "string", "minLength": 1, "maxLength": 40 },
         "isStudying": { "type": "boolean" },
@@ -66,21 +72,38 @@
       },
       "required": ["freeTierAdsEnabled", "updatedBy", "updatedAt"]
     },
+    "PaymentSettings": {
+      "title": "PaymentSettings",
+      "description": "Admin-configurable UPI receiver ID and merchant name for student Plus & Pro subscription QR checkout.",
+      "type": "object",
+      "properties": {
+        "upiId": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "merchantName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["upiId", "merchantName", "updatedBy", "updatedAt"]
+    },
     "PaymentRecord": {
       "title": "PaymentRecord",
-      "description": "Subscription checkout receipt and Razorpay order record for Plus or Pro plan upgrades.",
+      "description": "Subscription UPI/UTR payment submission and admin verification record for Plus or Pro upgrades.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentEmail": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "classLevel": { "type": "string", "minLength": 0, "maxLength": 8 },
+        "stateName": { "type": "string", "minLength": 0, "maxLength": 60 },
         "planPurchased": { "type": "string", "enum": ["plus", "pro"] },
-        "billingCycle": { "type": "string", "enum": ["monthly", "annual"] },
+        "billingCycle": { "type": "string", "enum": ["monthly", "annual", "exam_pass"] },
         "amountInr": { "type": "number" },
         "promoCode": { "type": "string", "minLength": 0, "maxLength": 24 },
         "paymentMethod": { "type": "string", "enum": ["upi", "card_netbanking"] },
         "gatewayOrderId": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "gatewayPaymentId": { "type": "string", "minLength": 0, "maxLength": 80 },
-        "status": { "type": "string", "enum": ["created", "paid", "failed"] },
+        "gatewayPaymentId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["created", "pending", "paid", "failed"] },
+        "reviewedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -181,6 +204,9 @@
         "dueDate": { "type": "string", "minLength": 0, "maxLength": 10 },
         "done": { "type": "boolean" },
         "xpAwarded": { "type": "boolean" },
+        "assignedByTeacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "classroomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -197,6 +223,9 @@
         "content": { "type": "string", "minLength": 0, "maxLength": 12000 },
         "formulaSnippet": { "type": "string", "minLength": 0, "maxLength": 500 },
         "pinned": { "type": "boolean" },
+        "isMistake": { "type": "boolean" },
+        "errorReason": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "isResolved": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -381,6 +410,100 @@
         "ownerId", "examType", "classLevel", "subject", "chapterName",
         "yearTag", "marksType", "questionText", "solutionText", "createdAt", "updatedAt"
       ]
+    },
+    "Classroom": {
+      "title": "Classroom",
+      "description": "Teacher-created classroom with 6-character join code, subject, class level, stream, and state board metadata.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "classLevel": { "type": "string", "enum": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] },
+        "stream": { "type": "string", "enum": ["MPC", "BiPC", "Commerce", "ALL"] },
+        "stateName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "board": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "joinCode": { "type": "string", "minLength": 4, "maxLength": 12, "pattern": "^[A-Z0-9\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "teacherId", "teacherName", "className", "subject", "classLevel",
+        "stream", "stateName", "board", "joinCode", "createdAt", "updatedAt"
+      ]
+    },
+    "ClassroomMember": {
+      "title": "ClassroomMember",
+      "description": "Verified student enrollment in a classroom, keyed deterministically by classroomId_studentId with lightweight study progress summary.",
+      "type": "object",
+      "properties": {
+        "classroomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentInitials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "classLevel": { "type": "string", "enum": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] },
+        "xp": { "type": "number" },
+        "streakDays": { "type": "number" },
+        "masteredCount": { "type": "number" },
+        "weakChapters": { "type": "array", "description": "Bounded array of up to 15 chapter names where student needs support." },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "classroomId", "teacherId", "studentId", "studentName", "studentInitials",
+        "classLevel", "xp", "streakDays", "masteredCount", "weakChapters", "joinedAt", "updatedAt"
+      ]
+    },
+    "TeacherLesson": {
+      "title": "TeacherLesson",
+      "description": "Structured step-by-step teaching deck created in Teacher Studio with core explanation cards, worked examples, exam blueprint, homework, and live board flag.",
+      "type": "object",
+      "properties": {
+        "classroomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "classLevel": { "type": "string", "enum": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] },
+        "chapterName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "coreSteps": { "type": "array", "description": "Bounded list of 1 to 12 step-by-step concept slides ({title, body})." },
+        "workedExamples": { "type": "string", "minLength": 0, "maxLength": 6000 },
+        "examBlueprintTips": { "type": "string", "minLength": 0, "maxLength": 3000 },
+        "homeworkSummary": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "isLiveBoard": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "classroomId", "teacherId", "teacherName", "subject", "classLevel", "chapterName",
+        "title", "coreSteps", "workedExamples", "examBlueprintTips", "homeworkSummary",
+        "isLiveBoard", "published", "createdAt", "updatedAt"
+      ]
+    },
+    "StudyResource": {
+      "title": "StudyResource",
+      "description": "Curated official textbook, PYQ portal, video lecture, and interactive lab link managed by admins and teachers.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["Textbook", "PYQ & Model Papers", "Video Lectures", "Interactive Labs", "Competitive Prep"] },
+        "classRange": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "boardTag": { "type": "string", "enum": ["ALL", "TG_STATE", "AP_STATE", "CBSE", "JEE_NEET"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "resourceUrl": { "type": "string", "minLength": 10, "maxLength": 500, "pattern": "^https://.*" },
+        "description": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "isOfficial": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "provider", "category", "classRange", "boardTag", "subject",
+        "resourceUrl", "description", "isOfficial", "createdByUid", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -395,6 +518,10 @@
     "/config/monetization": {
       "schema": { "$ref": "#/entities/MonetizationConfig" },
       "description": "Singleton global ad toggle controlled by authorized administrators."
+    },
+    "/config/paymentSettings": {
+      "schema": { "$ref": "#/entities/PaymentSettings" },
+      "description": "Singleton UPI receiver ID and merchant label configured by administrators."
     },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
@@ -467,6 +594,22 @@
     "/payments/{paymentId}": {
       "schema": { "$ref": "#/entities/PaymentRecord" },
       "description": "Subscription upgrade payment receipts readable by the owning student or authorized administrators."
+    },
+    "/classrooms/{classroomId}": {
+      "schema": { "$ref": "#/entities/Classroom" },
+      "description": "Teacher-managed classrooms discoverable by 6-char join code."
+    },
+    "/classroomMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/ClassroomMember" },
+      "description": "Classroom roster entries keyed by classroomId_studentId linking enrolled students to teachers."
+    },
+    "/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/TeacherLesson" },
+      "description": "Structured lessons published by teachers and viewable by enrolled classroom members."
+    },
+    "/studyResources/{resourceId}": {
+      "schema": { "$ref": "#/entities/StudyResource" },
+      "description": "Curated official study sources and textbooks readable by signed-in users and managed by admins and teachers."
     }
   }
 }

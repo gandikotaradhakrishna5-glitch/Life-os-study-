@@ -62,4 +62,44 @@ export const JEE_SYLLABUS: JeeChapter[] = [
   { id: 53, classLevel: '12', subject: 'Mathematics', chapterName: 'Vector Algebra', weightage: 'High', oneDayPriority: true },
   { id: 54, classLevel: '12', subject: 'Mathematics', chapterName: 'Three-Dimensional (3D) Geometry', weightage: 'High', oneDayPriority: true },
   { id: 55, classLevel: '12', subject: 'Mathematics', chapterName: 'Probability (Bayes Theorem & Distributions)', weightage: 'High', oneDayPriority: true },
+
+  // CLASS 6 IIT FOUNDATION
+  { id: 56, classLevel: '6', subject: 'Mathematics', chapterName: 'Number System, Integers, Fractions & Decimals', weightage: 'Foundation', oneDayPriority: true },
+  { id: 57, classLevel: '6', subject: 'Mathematics', chapterName: 'Basic Geometrical Ideas, Mensuration & Algebra Intro', weightage: 'Foundation', oneDayPriority: true },
+  { id: 58, classLevel: '6', subject: 'Physics', chapterName: 'Motion and Measurement of Distances, Light & Shadows', weightage: 'Foundation', oneDayPriority: true },
+  { id: 59, classLevel: '6', subject: 'Chemistry', chapterName: 'Sorting Materials, Separation of Substances & Changes Around Us', weightage: 'Foundation', oneDayPriority: false },
+
+  // CLASS 7 IIT FOUNDATION
+  { id: 60, classLevel: '7', subject: 'Mathematics', chapterName: 'Rational Numbers, Algebraic Expressions & Simple Equations', weightage: 'Foundation', oneDayPriority: true },
+  { id: 61, classLevel: '7', subject: 'Mathematics', chapterName: 'Lines and Angles, Triangles, Congruence & Exponents', weightage: 'Foundation', oneDayPriority: true },
+  { id: 62, classLevel: '7', subject: 'Physics', chapterName: 'Motion and Time, Heat, Electric Current and Its Effects', weightage: 'Foundation', oneDayPriority: true },
+  { id: 63, classLevel: '7', subject: 'Chemistry', chapterName: 'Acids, Bases and Salts & Physical/Chemical Changes', weightage: 'Foundation', oneDayPriority: true },
+
+  // CLASS 8 IIT FOUNDATION
+  { id: 64, classLevel: '8', subject: 'Mathematics', chapterName: 'Linear Equations, Squares, Cubes, Factorisation & Identities', weightage: 'Foundation', oneDayPriority: true },
+  { id: 65, classLevel: '8', subject: 'Mathematics', chapterName: 'Mensuration, Direct/Inverse Proportions & Graphs', weightage: 'Foundation', oneDayPriority: false },
+  { id: 66, classLevel: '8', subject: 'Physics', chapterName: 'Force and Pressure, Friction, Sound & Chemical Effects of Current', weightage: 'Foundation', oneDayPriority: true },
+  { id: 67, classLevel: '8', subject: 'Chemistry', chapterName: 'Metals & Non-Metals, Coal, Petroleum & Combustion', weightage: 'Foundation', oneDayPriority: true },
+
+  // CLASS 9 IIT FOUNDATION
+  { id: 68, classLevel: '9', subject: 'Mathematics', chapterName: 'Number Systems, Polynomials, Linear Equations & Coordinate Geometry', weightage: 'Foundation', oneDayPriority: true },
+  { id: 69, classLevel: '9', subject: 'Mathematics', chapterName: 'Triangles, Circles, Heron Formula & Surface Areas/Volumes', weightage: 'Foundation', oneDayPriority: true },
+  { id: 70, classLevel: '9', subject: 'Physics', chapterName: 'Motion, Laws of Motion, Gravitation, Work/Energy & Sound', weightage: 'Foundation', oneDayPriority: true },
+  { id: 71, classLevel: '9', subject: 'Chemistry', chapterName: 'Atoms & Molecules, Structure of the Atom & Mole Concept Basics', weightage: 'Foundation', oneDayPriority: true },
+
+  // CLASS 10 IIT FOUNDATION
+  { id: 72, classLevel: '10', subject: 'Mathematics', chapterName: 'Quadratic Equations, Arithmetic Progressions & Trigonometry', weightage: 'Foundation', oneDayPriority: true },
+  { id: 73, classLevel: '10', subject: 'Mathematics', chapterName: 'Coordinate Geometry, Circles, Probability & Mensuration', weightage: 'Foundation', oneDayPriority: true },
+  { id: 74, classLevel: '10', subject: 'Physics', chapterName: 'Light Reflection/Refraction, Electricity & Magnetic Effects', weightage: 'Foundation', oneDayPriority: true },
+  { id: 75, classLevel: '10', subject: 'Chemistry', chapterName: 'Chemical Reactions, Periodic Classification & Carbon Compounds', weightage: 'Foundation', oneDayPriority: true },
+
+  // CLASS 1–5 BRAIN GYM & OLYMPIAD MODULES
+  { id: 76, classLevel: '1', subject: 'Brain Gym', chapterName: 'Number Bonds to 20, Skip Counting & Shape Patterns', weightage: 'Foundation', oneDayPriority: true },
+  { id: 77, classLevel: '1', subject: 'Brain Gym', chapterName: 'Phonics Rhymes, Word Pairs & Visual Logic Puzzles', weightage: 'Foundation', oneDayPriority: true },
+  { id: 78, classLevel: '2', subject: 'Brain Gym', chapterName: 'Mental Addition/Subtraction, Clock Reading & Coin Counting', weightage: 'Foundation', oneDayPriority: true },
+  { id: 79, classLevel: '2', subject: 'Brain Gym', chapterName: 'Picture Series, Odd-One-Out & Spelling Bees', weightage: 'Foundation', oneDayPriority: true },
+  { id: 80, classLevel: '3', subject: 'Brain Gym', chapterName: 'Times Tables Sprint (2–12), Fractions & Calendar Logic', weightage: 'Foundation', oneDayPriority: true },
+  { id: 81, classLevel: '3', subject: 'Brain Gym', chapterName: 'Direction Sense, Word Analogies & IMO Starter Puzzles', weightage: 'Foundation', oneDayPriority: true },
+  { id: 82, classLevel: '4', subject: 'Brain Gym', chapterName: 'Fast Multiplication Tricks, Perimeter/Area & Factors', weightage: 'Foundation', oneDayPriority: true },
+  { id: 83, classLevel: '5', subject: 'Brain Gym', chapterName: 'LCM/HCF Speed Drills, Percentages, Mirror Images & Olympiad Prep', weightage: 'Foundation', oneDayPriority: true },
 ];

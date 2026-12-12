@@ -211,4 +211,82 @@ export const PREVIOUS_QUESTIONS: PreviousQuestion[] = [
     solutionText:
       'By Molecular Orbital Theory: BO(O₂⁺) = 2.5, BO(O₂) = 2.0, BO(O₂⁻) = 1.5, BO(O₂²⁻) = 1.0. Increasing BO: O₂²⁻ < O₂⁻ < O₂ < O₂⁺; Bond length is inversely proportional to BO.',
   },
+  {
+    id: 'pyq-17',
+    examType: 'FOUNDATION',
+    classLevel: '10',
+    subject: 'Mathematics',
+    chapterName: 'Quadratic Equations, Arithmetic Progressions & Trigonometry',
+    yearTag: 'IIT Foundation / NTSE',
+    marksType: '4M Concept',
+    questionText:
+      'If the sum of the first n terms of an AP is 3n² + 5n, find its 20th term and common difference.',
+    solutionText:
+      'First term a₁ = S₁ = 3(1)² + 5(1) = 8. S₂ = 3(4) + 10 = 22 ⇒ a₂ = S₂ - S₁ = 14. Common difference d = a₂ - a₁ = 6. Therefore a₂₀ = a₁ + 19d = 8 + 19×6 = 122.',
+  },
+  {
+    id: 'pyq-18',
+    examType: 'FOUNDATION',
+    classLevel: '9',
+    subject: 'Physics',
+    chapterName: 'Motion, Laws of Motion, Gravitation, Work/Energy & Sound',
+    yearTag: 'Olympiad / Foundation',
+    marksType: '4M Concept',
+    questionText:
+      'A car accelerates uniformly from 18 km/h to 72 km/h in 5 seconds. Calculate the acceleration and distance covered in that time.',
+    solutionText:
+      'u = 18 × (5/18) = 5 m/s, v = 72 × (5/18) = 20 m/s, t = 5 s. Acceleration a = (v - u)/t = (20 - 5)/5 = 3 m/s². Distance s = ut + ½at² = 5(5) + 0.5(3)(25) = 25 + 37.5 = 62.5 m.',
+  },
+  {
+    id: 'pyq-19',
+    examType: 'STATE_BOARD',
+    classLevel: '10',
+    subject: 'Mathematics',
+    chapterName: 'Real Numbers, Sets, Polynomials & Quadratic Equations',
+    yearTag: 'State SSC Model Paper',
+    marksType: '4M SAQ',
+    questionText:
+      'Use Euclid’s division algorithm to find the HCF of 900 and 270, and verify that 5 - √3 is irrational.',
+    solutionText:
+      '900 = 270×3 + 90; 270 = 90×3 + 0 ⇒ HCF = 90. For 5 - √3: assume 5 - √3 = p/q (rational) ⇒ √3 = 5 - p/q = (5q - p)/q, which contradicts √3 being irrational.',
+  },
+  {
+    id: 'pyq-20',
+    examType: 'CBSE',
+    classLevel: '10',
+    subject: 'Mathematics & Science',
+    chapterName: 'NCERT Full Class 10 Board Blueprint (Case Study + Competency Qs)',
+    yearTag: 'CBSE Sample 2025',
+    marksType: '4M Case Study',
+    questionText:
+      'An electric bulb is connected to a 220 V generator. The current is 0.50 A. What is the power of the bulb and energy consumed in 2 hours in kWh?',
+    solutionText:
+      'Power P = V × I = 220 × 0.50 = 110 W = 0.11 kW. Energy consumed in 2 hours E = P × t = 0.11 kW × 2 h = 0.22 kWh.',
+  },
+  {
+    id: 'pyq-21',
+    examType: 'BRAIN_GYM',
+    classLevel: '5',
+    subject: 'Brain Gym',
+    chapterName: 'LCM/HCF Speed Drills, Percentages, Mirror Images & Olympiad Prep',
+    yearTag: 'Primary IMO Practice',
+    marksType: 'Fun Puzzle',
+    questionText:
+      'Riya runs around a 400 m park in 4 minutes, and Aarav runs around it in 6 minutes. If they start together at 7:00 AM, when will they meet again at the starting point?',
+    solutionText:
+      'Find the LCM of 4 minutes and 6 minutes. Multiples of 4: 4, 8, 12... Multiples of 6: 6, 12... So LCM(4, 6) = 12 minutes. They meet again at 7:12 AM!',
+  },
+  {
+    id: 'pyq-22',
+    examType: 'BRAIN_GYM',
+    classLevel: '3',
+    subject: 'Brain Gym',
+    chapterName: 'Times Tables Sprint (2–12), Fractions & Calendar Logic',
+    yearTag: 'Primary Brain Gym',
+    marksType: 'Mental Maths',
+    questionText:
+      'If 1 pencil box holds 8 pencils, how many pencils are there in 7 boxes? Also, if you share them equally among 4 friends, how many does each friend get?',
+    solutionText:
+      'Step 1: Total pencils = 7 × 8 = 56 pencils. Step 2: Pencils per friend = 56 ÷ 4 = 14 pencils each!',
+  },
 ];

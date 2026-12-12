@@ -28,6 +28,7 @@ import {
   type LeaderboardEntry,
   type MemoryNote,
   type MemoryNoteSubject,
+  type PaidPlanTier,
   type PreviousQuestion,
   type PyqExamType,
   type StudyLog,
@@ -40,6 +41,8 @@ import { JeeHubView } from './JeeHubView';
 
 interface ProgressAnalyticsViewProps {
   profile: UserProfile;
+  isAdmin?: boolean;
+  onRequestUpgrade?: (tier: PaidPlanTier, featureLabel: string) => void;
   studyLogs: StudyLog[];
   chapterProgress: UserChapterProgress[];
   boardProgress: UserBoardProgress[];
@@ -50,7 +53,6 @@ interface ProgressAnalyticsViewProps {
   flashcards: FlashcardItem[];
   classmates: ClassmatePeer[];
   publicPeers: LeaderboardEntry[];
-  adsEnabled: boolean;
   onSwitchView: (view: ViewId) => void;
   onUpsertChapterProgress: (
     chapterId: number,
@@ -95,6 +97,8 @@ type ProgressTab = 'statistics' | 'jee' | 'achievements';
 
 export function ProgressAnalyticsView({
   profile,
+  isAdmin = false,
+  onRequestUpgrade,
   studyLogs,
   chapterProgress,
   boardProgress,
@@ -105,7 +109,6 @@ export function ProgressAnalyticsView({
   flashcards,
   classmates,
   publicPeers,
-  adsEnabled,
   onSwitchView,
   onUpsertChapterProgress,
   onUpsertBoardProgress,
@@ -303,6 +306,8 @@ export function ProgressAnalyticsView({
       {tab === 'jee' ? (
         <JeeHubView
           profile={profile}
+          isAdmin={isAdmin}
+          onRequestUpgrade={onRequestUpgrade}
           chapterProgress={chapterProgress}
           boardProgress={boardProgress}
           memoryNotes={memoryNotes}
@@ -318,8 +323,6 @@ export function ProgressAnalyticsView({
           onLoadDailyMock={onLoadDailyMock}
           onCompleteDailyMock={onCompleteDailyMock}
           onAskAiTutor={onAskAiTutor}
-          adsEnabled={adsEnabled}
-          onUpgradeToPlus={() => onSwitchView('plans')}
         />
       ) : tab === 'statistics' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
