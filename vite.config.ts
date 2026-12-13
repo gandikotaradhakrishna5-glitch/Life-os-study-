@@ -58,7 +58,7 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//, /supabase\.co/, /^\/ads\.txt$/],
+          navigateFallbackDenylist: [/^\/api\//, /supabase\.co/, /\/ads\.txt$/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
@@ -122,6 +122,14 @@ export default defineConfig(() => {
           const publicAdsTxt = path.resolve(__dirname, 'public/ads.txt');
           if (fs.existsSync(distDir) && fs.existsSync(publicAdsTxt)) {
             fs.copyFileSync(publicAdsTxt, path.resolve(distDir, 'ads.txt'));
+          }
+          // GitHub Pages SPA routing fallback (404.html) & Jekyll bypass (.nojekyll)
+          const distIndex = path.resolve(distDir, 'index.html');
+          if (fs.existsSync(distDir) && fs.existsSync(distIndex)) {
+            fs.copyFileSync(distIndex, path.resolve(distDir, '404.html'));
+          }
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(path.resolve(distDir, '.nojekyll'), '');
           }
         },
       },

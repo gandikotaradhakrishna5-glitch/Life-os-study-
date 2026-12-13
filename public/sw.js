@@ -39,7 +39,7 @@ self.addEventListener('fetch', (event) => {
     url.hostname.endsWith('googleapis.com') ||
     url.hostname.endsWith('firebaseio.com') ||
     url.pathname.startsWith('/api/') ||
-    url.pathname === '/ads.txt' ||
+    url.pathname.endsWith('/ads.txt') ||
     url.pathname.startsWith('/@') ||
     url.pathname.startsWith('/node_modules/')
   ) {
