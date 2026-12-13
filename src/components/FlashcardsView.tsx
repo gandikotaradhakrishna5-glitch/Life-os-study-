@@ -20,8 +20,10 @@ import {
   type JeeClassLevel,
   type MemoryNote,
   type MemoryNoteSubject,
+  type PaidPlanTier,
   type UserProfile,
 } from '../types';
+import { AdBanner } from './AdBanner';
 
 interface FlashcardsViewProps {
   profile: UserProfile;
@@ -46,6 +48,7 @@ interface FlashcardsViewProps {
   onDeleteMemoryNote: (noteId: string) => Promise<void>;
   onSeedStarterRescueNotes: () => Promise<void>;
   onAskAiAboutCard: (prompt: string) => void;
+  onRequestUpgrade?: (tier: PaidPlanTier, featureLabel: string) => void;
 }
 
 const DECK_RING_R = 44;
@@ -66,6 +69,7 @@ export function FlashcardsView({
   onDeleteMemoryNote,
   onSeedStarterRescueNotes,
   onAskAiAboutCard,
+  onRequestUpgrade,
 }: FlashcardsViewProps) {
   const subjects = profile.subjects.length > 0 ? profile.subjects : ['Physics', 'Maths', 'Chemistry'];
   const today = getTodayIsoDate();
@@ -917,6 +921,20 @@ export function FlashcardsView({
                         + Add Flashcard
                       </button>
                     </div>
+                    {deckCards.length > 0 && (
+                      <div className="w-full pt-4 text-left">
+                        <AdBanner
+                          profile={profile}
+                          slotId="practice-results-banner"
+                          format="horizontal"
+                          onRemoveAds={
+                            onRequestUpgrade
+                              ? () => onRequestUpgrade('plus', 'Ad-Free Practice Reviews & Unlimited AI')
+                              : undefined
+                          }
+                        />
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="flex-1 flex flex-col justify-between gap-4">

@@ -93,6 +93,21 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.get('/ads.txt', (_req: Request, res: Response) => {
+    const publicAds = path.resolve(__dirname, 'public', 'ads.txt');
+    const distAds = path.resolve(__dirname, 'dist', 'ads.txt');
+    const target = fs.existsSync(publicAds) ? publicAds : distAds;
+    if (fs.existsSync(target)) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.sendFile(target);
+      return;
+    }
+    res
+      .status(200)
+      .type('text/plain; charset=utf-8')
+      .send('google.com, pub-9275202082369920, DIRECT, f08c47fec0942fa0\n');
+  });
+
   app.post('/api/tutor/chat', async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as TutorChatBody;
     const rawMessages = Array.isArray(body.messages) ? body.messages : [];
@@ -576,6 +591,74 @@ async function startServer() {
   });
 
   if (!IS_PROD) {
+    // HMR and WebSockets are intentionally disabled in this dev server (hmr: false, ws: false).
+    // Vite 8's default /@vite/client still attempts a WebSocket connection on load, so we serve
+    // a lightweight zero-WebSocket client shim that preserves CSS injection and import.meta.hot.
+    const NO_WS_VITE_CLIENT = `
+const sheetsMap = new Map();
+let lastInsertedStyle;
+
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    if (!lastInsertedStyle) {
+      document.head.appendChild(style);
+      setTimeout(() => {
+        lastInsertedStyle = undefined;
+      }, 0);
+    } else {
+      lastInsertedStyle.insertAdjacentElement('afterend', style);
+    }
+    lastInsertedStyle = style;
+  } else if (style.textContent !== content) {
+    style.textContent = content;
+  }
+  sheetsMap.set(id, style);
+}
+
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    style.remove();
+    sheetsMap.delete(id);
+  }
+}
+
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== '.' && url[0] !== '/') return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const { search, hash } = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
+}
+
+export class ErrorOverlay extends HTMLElement {}
+`.trimStart();
+
+    app.get('/@vite/client', (_req: Request, res: Response) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(NO_WS_VITE_CLIENT);
+    });
+
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {

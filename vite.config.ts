@@ -58,7 +58,7 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//, /supabase\.co/],
+          navigateFallbackDenylist: [/^\/api\//, /supabase\.co/, /^\/ads\.txt$/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
@@ -118,6 +118,10 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const publicAdsTxt = path.resolve(__dirname, 'public/ads.txt');
+          if (fs.existsSync(distDir) && fs.existsSync(publicAdsTxt)) {
+            fs.copyFileSync(publicAdsTxt, path.resolve(distDir, 'ads.txt'));
           }
         },
       },

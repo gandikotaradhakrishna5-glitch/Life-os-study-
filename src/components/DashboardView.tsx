@@ -37,6 +37,7 @@ import {
   type FlashcardItem,
   type GradeAssessment,
   type LeaderboardEntry,
+  type PaidPlanTier,
   type PriorityLevel,
   type ScheduleBlock,
   type StudyLog,
@@ -48,6 +49,7 @@ import {
   type ViewId,
   type WellnessLog,
 } from '../types';
+import { AdBanner } from './AdBanner';
 import { PWAInstallBanner } from './PWAInstallBanner';
 import { TeacherLessonModal } from './TeacherLessonModal';
 
@@ -86,6 +88,7 @@ interface DashboardViewProps {
   }) => Promise<void>;
   onLiveStudyStatusChange: (subject: string, studying: boolean) => Promise<void>;
   onToggleScheduleComplete: (block: ScheduleBlock) => Promise<void>;
+  onRequestUpgrade?: (tier: PaidPlanTier, featureLabel: string) => void;
 }
 
 type DashboardFilter = 'all' | 'today' | 'ongoing' | 'completed';
@@ -122,6 +125,7 @@ export function DashboardView({
   onLogFocusSession,
   onLiveStudyStatusChange,
   onToggleScheduleComplete,
+  onRequestUpgrade,
 }: DashboardViewProps) {
   const subjects =
     profile.subjects.length > 0 ? profile.subjects : ['Physics', 'Maths', 'Chemistry'];
@@ -1175,6 +1179,19 @@ export function DashboardView({
           </div>
         </div>
       </div>
+
+      {/* Plan-aware Home Bento Ad Slot (auto-hidden for Plus/Pro/Exam Pass/Teacher/Admin & active Pomodoro sprints) */}
+      <AdBanner
+        profile={profile}
+        slotId="home-bottom-banner"
+        format="horizontal"
+        suppressed={isRunning}
+        onRemoveAds={
+          onRequestUpgrade
+            ? () => onRequestUpgrade('plus', 'Ad-Free Study Experience & Unlimited AI')
+            : undefined
+        }
+      />
 
       {/* Published / Live Teacher Lesson Viewer Modal */}
       <TeacherLessonModal

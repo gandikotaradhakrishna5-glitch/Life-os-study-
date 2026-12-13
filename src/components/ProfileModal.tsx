@@ -23,6 +23,7 @@ import type {
   ThemeId,
   UserProfile,
 } from '../types';
+import { PublicInfoModal, type PublicInfoTab } from './PublicInfoModal';
 
 const CLASS_LEVELS: ClassLevel[] = [
   '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12',
@@ -83,6 +84,7 @@ export function ProfileModal({
   const [newSubject, setNewSubject] = useState('');
   const [saving, setSaving] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
+  const [infoModalTab, setInfoModalTab] = useState<PublicInfoTab | null>(null);
 
   const pendingPayment = useMemo(
     () => userPayments.find((p) => p.status === 'pending') ?? null,
@@ -142,7 +144,7 @@ export function ProfileModal({
     }
   };
 
-  const currentPlan = profile.plan || 'free';
+  const currentPlan: string = profile.plan || 'free';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -187,15 +189,17 @@ export function ProfileModal({
               </p>
               <p className="text-sm font-extrabold text-[var(--text-main)] capitalize flex items-center gap-1.5 mt-0.5">
                 <Crown className="w-4 h-4 text-[#7C5CFA]" />
-                {currentPlan === 'pro'
-                  ? 'Pro Scholar (₹99/mo)'
-                  : currentPlan === 'plus'
-                    ? 'Plus Scholar (₹49/mo)'
-                    : 'Free Plan (₹0)'}
+                {currentPlan === 'exam_pass'
+                  ? 'Exam Season Pass (₹99)'
+                  : currentPlan === 'pro'
+                    ? 'Pro Scholar (₹99/mo)'
+                    : currentPlan === 'plus'
+                      ? 'Plus Scholar (₹49/mo)'
+                      : 'Free Plan (₹0)'}
               </p>
             </div>
 
-            {currentPlan !== 'pro' && (
+            {currentPlan !== 'pro' && currentPlan !== 'exam_pass' && (
               <button
                 type="button"
                 onClick={() => {
@@ -538,7 +542,40 @@ export function ProfileModal({
             </div>
           </div>
         </form>
+
+        {/* Public Policy & Contact Footer */}
+        <div className="pt-2 border-t border-[var(--border-glass)] flex flex-wrap items-center justify-center gap-2 text-[11px] font-semibold text-[var(--text-muted)]">
+          <button
+            type="button"
+            onClick={() => setInfoModalTab('about')}
+            className="hover:text-[var(--text-main)] hover:underline underline-offset-4 cursor-pointer"
+          >
+            About
+          </button>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => setInfoModalTab('privacy')}
+            className="hover:text-[var(--text-main)] hover:underline underline-offset-4 cursor-pointer"
+          >
+            Privacy Policy
+          </button>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => setInfoModalTab('contact')}
+            className="hover:text-[var(--text-main)] hover:underline underline-offset-4 cursor-pointer"
+          >
+            Contact
+          </button>
+        </div>
       </div>
+
+      <PublicInfoModal
+        open={infoModalTab !== null}
+        initialTab={infoModalTab ?? 'about'}
+        onClose={() => setInfoModalTab(null)}
+      />
     </div>
   );
 }

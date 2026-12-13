@@ -270,6 +270,22 @@ export default function App() {
   );
 
   useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const existing = document.querySelector(
+      'script[data-lifeos-adsense="1"], script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]'
+    );
+    if (existing) return;
+
+    const script = document.createElement('script');
+    script.async = true;
+    script.src =
+      'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9275202082369920';
+    script.crossOrigin = 'anonymous';
+    script.setAttribute('data-lifeos-adsense', '1');
+    document.head.appendChild(script);
+  }, []);
+
+  useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), toast.isError ? 3600 : 2400);
     return () => window.clearTimeout(t);
@@ -1266,6 +1282,7 @@ export default function App() {
                   onLiveStudyStatusChange={(subject, studying) =>
                     updateLiveStudyStatus(uid, subject, studying).catch(() => {})
                   }
+                  onRequestUpgrade={handleOpenUpgrade}
                 />
               )}
 
@@ -1298,6 +1315,7 @@ export default function App() {
                     showToast('Study resource published to Vault');
                   }}
                   onDeleteResource={(id) => runMutation(() => deleteStudyResource(id))}
+                  onRequestUpgrade={handleOpenUpgrade}
                 />
               )}
 
@@ -1416,6 +1434,7 @@ export default function App() {
                     setQueuedAiPrompt(prompt);
                     setAiDrawerOpen(true);
                   }}
+                  onRequestUpgrade={handleOpenUpgrade}
                 />
               )}
 

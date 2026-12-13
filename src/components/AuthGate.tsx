@@ -16,6 +16,7 @@ import { PREVIOUS_QUESTIONS } from '../data/previousQuestions';
 import { auth, googleProvider } from '../firebase';
 import heroWorkspaceImg from '../assets/images/lifeos_hero_workspace_1796921213407.jpg';
 import ipadPreviewImg from '../assets/images/lifeos_ipad_preview_1796921212442.jpg';
+import { PublicInfoModal, type PublicInfoTab } from './PublicInfoModal';
 
 type ExplorerTab = 'ipe' | 'jee' | 'pyq';
 type BillingCycle = 'monthly' | 'annual';
@@ -44,6 +45,39 @@ export function AuthGate() {
 
   // Pricing Billing Cycle State
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
+
+  // Public About / Privacy Policy / Contact Modal State
+  const [infoModalTab, setInfoModalTab] = useState<PublicInfoTab | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const h = window.location.hash.replace('#', '').toLowerCase();
+    if (h === 'about' || h === 'privacy' || h === 'contact') return h;
+    return null;
+  });
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const h = window.location.hash.replace('#', '').toLowerCase();
+      if (h === 'about' || h === 'privacy' || h === 'contact') {
+        setInfoModalTab(h);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const openInfoTab = (tab: PublicInfoTab) => {
+    setInfoModalTab(tab);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', `#${tab}`);
+    }
+  };
+
+  const closeInfoModal = () => {
+    setInfoModalTab(null);
+    if (typeof window !== 'undefined' && ['#about', '#privacy', '#contact'].includes(window.location.hash.toLowerCase())) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  };
 
   useEffect(() => {
     if (!demoRunning) return;
@@ -711,7 +745,7 @@ export function AuthGate() {
         </section>
       </main>
 
-      {/* QUIET FOOTER */}
+      {/* QUIET FOOTER WITH PUBLIC ABOUT / PRIVACY POLICY / CONTACT */}
       <footer className="border-t border-[var(--border-glass)] mt-8">
         <div className="max-w-6xl mx-auto px-6 py-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[var(--text-muted)]">
           <div className="flex items-center gap-3">
@@ -720,7 +754,7 @@ export function AuthGate() {
             <span>Student Operating System</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-6">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <a href="#modules" className="hover:text-[var(--text-main)] transition-colors">
               Modules
             </a>
@@ -733,9 +767,52 @@ export function AuthGate() {
             <a href="#pricing" className="hover:text-[var(--text-main)] transition-colors">
               Pricing
             </a>
+            <span aria-hidden="true" className="text-[var(--border-glass)]">
+              |
+            </span>
+            <div className="inline-flex items-center gap-2 font-semibold">
+              <a
+                href="#about"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openInfoTab('about');
+                }}
+                className="hover:text-[var(--text-main)] hover:underline underline-offset-4 cursor-pointer"
+              >
+                About
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href="#privacy"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openInfoTab('privacy');
+                }}
+                className="hover:text-[var(--text-main)] hover:underline underline-offset-4 cursor-pointer"
+              >
+                Privacy Policy
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href="#contact"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openInfoTab('contact');
+                }}
+                className="hover:text-[var(--text-main)] hover:underline underline-offset-4 cursor-pointer"
+              >
+                Contact
+              </a>
+            </div>
           </div>
         </div>
       </footer>
+
+      <PublicInfoModal
+        open={infoModalTab !== null}
+        initialTab={infoModalTab ?? 'about'}
+        onClose={closeInfoModal}
+      />
     </div>
   );
 }

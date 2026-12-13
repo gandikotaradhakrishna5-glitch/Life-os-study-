@@ -33,12 +33,15 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Always fetch live Supabase, Firebase, and backend API requests fresh
+  // Always fetch live Supabase, Firebase, backend API, and Vite dev endpoints fresh
   if (
     url.hostname.endsWith('supabase.co') ||
     url.hostname.endsWith('googleapis.com') ||
     url.hostname.endsWith('firebaseio.com') ||
-    url.pathname.startsWith('/api/')
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/ads.txt' ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/node_modules/')
   ) {
     event.respondWith(fetch(request));
     return;

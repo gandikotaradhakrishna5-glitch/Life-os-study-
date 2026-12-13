@@ -16,11 +16,13 @@ import {
 } from 'lucide-react';
 import { SEEDED_STUDY_RESOURCES } from '../data/studyResources';
 import type {
+  PaidPlanTier,
   StudyResource,
   StudyResourceBoardTag,
   StudyResourceCategory,
   UserProfile,
 } from '../types';
+import { AdBanner } from './AdBanner';
 
 interface StudyResourcesViewProps {
   profile: UserProfile;
@@ -37,6 +39,7 @@ interface StudyResourcesViewProps {
     isOfficial?: boolean;
   }) => Promise<void>;
   onDeleteResource: (resourceId: string) => Promise<void>;
+  onRequestUpgrade?: (tier: PaidPlanTier, featureLabel: string) => void;
 }
 
 const CATEGORIES: Array<'All' | StudyResourceCategory> = [
@@ -74,6 +77,7 @@ export function StudyResourcesView({
   customResources,
   onCreateResource,
   onDeleteResource,
+  onRequestUpgrade,
 }: StudyResourcesViewProps) {
   const canManage = profile.role === 'admin' || profile.role === 'teacher';
 
@@ -421,8 +425,8 @@ export function StudyResourcesView({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredResources.map((res) => {
+        (() => {
+          const renderResourceCard = (res: StudyResource) => {
             const safeUrl = sanitizeHttpsUrl(res.resourceUrl);
             const meta = categoryIconAndTint(res.category);
             const Icon = meta.icon;
@@ -500,8 +504,36 @@ export function StudyResourcesView({
                 </div>
               </div>
             );
-          })}
-        </div>
+          };
+
+          const firstChunk = filteredResources.slice(0, 6);
+          const secondChunk = filteredResources.slice(6);
+
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {firstChunk.map(renderResourceCard)}
+              </div>
+
+              <AdBanner
+                profile={profile}
+                slotId="study-sources-mid"
+                format="horizontal"
+                onRemoveAds={
+                  onRequestUpgrade
+                    ? () => onRequestUpgrade('plus', 'Ad-Free Textbook Vault & Unlimited AI')
+                    : undefined
+                }
+              />
+
+              {secondChunk.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {secondChunk.map(renderResourceCard)}
+                </div>
+              )}
+            </div>
+          );
+        })()
       )}
     </section>
   );

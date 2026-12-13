@@ -19,6 +19,7 @@ import {
   type SmartNote,
   type UserProfile,
 } from '../types';
+import { AdBanner } from './AdBanner';
 
 interface NotesViewProps {
   profile: UserProfile;
@@ -550,6 +551,27 @@ export function NotesView({
                 </div>
               )}
             </div>
+
+            {draftIsMistake && draftIsResolved && (
+              <div className="space-y-3">
+                <div className="rounded-2xl bg-[#E8F8EE]/80 dark:bg-emerald-500/15 border border-emerald-500/25 px-4 py-3 flex items-center justify-between gap-2 text-xs text-emerald-700 dark:text-emerald-300">
+                  <span className="font-bold inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    Mistake resolved and logged to your mastery summary
+                  </span>
+                </div>
+                <AdBanner
+                  profile={profile}
+                  slotId="retest-results-banner"
+                  format="horizontal"
+                  onRemoveAds={
+                    onRequestUpgrade
+                      ? () => onRequestUpgrade('plus', 'Ad-Free Mistake Vault & AI Retest')
+                      : undefined
+                  }
+                />
+              </div>
+            )}
 
             {/* Formula Callout Bar */}
             <div className="subtle-surface rounded-2xl p-4 space-y-2">
